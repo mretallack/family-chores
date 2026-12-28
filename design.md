@@ -330,7 +330,7 @@ Decided in the design review.
 
 **What counts.** On the parent page, each child has a **Screens** list: HA entities that count as screen time. For an Android phone, pick the HA app `binary_sensor.<device>_interactive` (screen on). A TV or console entity can be added later.
 
-**Counting.** While any linked screen is on, the integration counts minutes. Two linked screens on at once still count once. Each on period is stored. HA's own clock is used, so a closed page or an HA restart does not lose time. The child page shows minutes left and minutes used today.
+**Counting.** While any linked screen is on, the integration counts minutes. All phone screen-on time counts, including pressing Done, checking points and lock-screen glances. Two linked screens on at once still count once. Each on period is stored. HA's own clock is used, so a closed page or an HA restart does not lose time. The child page shows minutes left and minutes used today.
 
 **Buying.** Points buy minutes at the rate set in settings. Minutes go into the child's minute pool. `Points balance` and `minutes pool` are separate numbers.
 
@@ -389,3 +389,4 @@ All parents get the alerts on all ticked devices: a Done waiting, and screen tim
 - **2026-12-28 — After a reject, the child can try again the same day with no limit.** Reject sends the chore back to the child's list; each new Done notifies parents again. A parent can add a short reject reason, shown to the child. (Q7)
 - **2026-12-28 — Snapshot the chore on Done.** A waiting Done keeps the name, points and early bonus it had when pressed. Edits apply to future Dones. Turning a chore off stops new Dones but leaves waiting ones. Chores are archived, never hard-deleted; history stays. (Q8)
 - **2026-12-28 — No kiosk or hidden HA menus.** Other HA pages hold lights, automations and the like. That is fine. The chores are guarded on the server: child users can only see and press Done for their own chores, and parent actions are refused. Optionally screen-pin the HA app on the phone. (Q9)
+- **2026-12-28 — Count all phone screen-on time.** Pressing Done, checking points and lock-screen glances count as screen time too. (Q10)
