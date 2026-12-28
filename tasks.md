@@ -1,7 +1,7 @@
 # Family Chores — Task List
 
 Source: [`design.md`](./design.md) v0.3. Every task comes from the design; section refs show where.
-Repo: `/home/mark/git/family-chores`, branch `main`, no remote yet.
+Repo: `/home/mark/git/family-chores`, branch `main`, remote `origin` https://github.com/mretallack/family-chores.git.
 
 Legend: `[ ]` todo, `[x]` done.
 
@@ -176,8 +176,10 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Screenshots of child page and parent dashboard.
 - [ ] **T8.3 — Versioning and release process**
   - Bump `manifest.json` version + `CHANGELOG.md`; publish GitHub release; update in HACS; restart HA.
-- [ ] **T8.4 — GitHub remote (when Mark says)**
-  - Create repo, push `main`, confirm default branch `main`, verify Actions run green, then HACS custom-repo install test.
+- [x] **T8.4 — GitHub remote and first push (done 2026-12-28)**
+  - Repo `mretallack/family-chores`; remote `origin` set; `main` pushed; default branch `main`.
+- [ ] **T8.5 — First CI run on GitHub**
+  - Once the Phase 0 workflow is in place, confirm the push/PR run starts and all jobs pass: black, isort, pytest with coverage ≥90%, HACS validation, hassfest.
 
 ## Phase 9 — Live testing on HA and phones (section 9 step 6)
 

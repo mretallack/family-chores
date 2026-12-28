@@ -1,7 +1,7 @@
 # Family Chores — Design
 
 Status: draft v0.3 — 2026-12-28 (after the design review)
-Repo: `/home/mark/git/family-chores` (local git only, branch `main`, no remote yet)
+Repo: `/home/mark/git/family-chores` (branch `main`; remote `origin` is https://github.com/mretallack/family-chores.git, pushed 2026-12-28)
 
 Install target: Home Assistant at home over HTTPS. HA reports version 2026.12.3, timezone `Europe/London`, `config_dir` `/config`.
 
@@ -128,7 +128,7 @@ Repo shape for that:
 
 Install, once:
 
-1. Push the repo to GitHub (there is no remote yet).
+1. The repo is on GitHub (`mretallack/family-chores`), pushed to `main`.
 2. In Home Assistant, open **Marketplace / HACS → Add custom repository**, paste the repo URL, choose category **Integration**.
 3. Install **Family Chores**.
 4. Restart Home Assistant.
@@ -354,7 +354,7 @@ All parents get the alerts on all ticked devices. Each alert goes out once per e
 
 ## 8. Open questions
 
-1. ~~How do we put files into HA's config folder?~~ Decided: from GitHub via Marketplace / HACS custom repository. The repo's GitHub name and first push are for later.
+1. ~~How do we put files into HA's config folder?~~ Decided: from GitHub via Marketplace / HACS custom repository. Repo is now `mretallack/family-chores` on GitHub, with `main` pushed.
 2. ~~What default rate should we ship?~~ Decided: **1 point = 5 minutes**. Still editable on the parent page.
 3. ~~Should parents get a separate HA dashboard?~~ Decided: yes, a **separate admin-only HA dashboard** (see 6.4).
 4. Later wants, not decided: pocket money, streak bonus, weekly report alert, chores from HA sensors, auto-stop at zero.
