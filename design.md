@@ -330,7 +330,7 @@ Decided in the design review.
 
 **What counts.** On the parent page, each child has a **Screens** list: HA entities that count as screen time. For an Android phone, pick the HA app `binary_sensor.<device>_interactive` (screen on). A TV or console entity can be added later.
 
-**Counting.** While any linked screen is on, the integration counts minutes. Each on period is stored. HA's own clock is used, so a closed page or an HA restart does not lose time. The child page shows minutes left and minutes used today.
+**Counting.** While any linked screen is on, the integration counts minutes. Two linked screens on at once still count once. Each on period is stored. HA's own clock is used, so a closed page or an HA restart does not lose time. The child page shows minutes left and minutes used today.
 
 **Buying.** Points buy minutes at the rate set in settings. Minutes go into the child's minute pool. `Points balance` and `minutes pool` are separate numbers.
 
@@ -382,3 +382,4 @@ All parents get the alerts on all ticked devices: a Done waiting, and screen tim
 - **2026-12-28 — Screen time is tracked from the device in Home Assistant.** Not a Start/Stop timer on the child page. The parent links the screen device (e.g. the child's Android phone `binary_sensor.<device>_interactive`, or a TV/console entity) to the child. HA counts the minutes. The child page shows minutes left and used, with no timer buttons. Details (what counts, what at zero) below in the review.
 
 - **2026-12-28 — At zero, notify parents only.** No auto-stop. Extra minutes are recorded as over. Parents and notification devices are set on the parent page: parent HA users, and the HA app devices to notify. All devices use the HA app. (Q2)
+- **2026-12-28 — Any linked entity counts once.** Screen minutes count while any entity in the child's Screens list is on. Two screens on at once still count once. (Q3)
