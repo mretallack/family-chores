@@ -54,7 +54,11 @@ Fact: the children's Android devices already have the Home Assistant companion a
 
 ### Recommendation: Option A first, B as fallback
 
-The child page is a single web page (a custom Home Assistant panel) that shows only that child's chores, points and screen time. It runs inside the HA companion app, logged in as a **child user** who is not an administrator.
+There is **one child page** for all children: one panel, one web page, one set of code. It is not copied per child. Each child sees the same page, filled with their own data: their chores, their points, their screen time.
+
+The page asks Home Assistant who is logged in. It looks up that HA user's child, then loads only that child's data. There is no child picker and no name to choose. The page is the same for every child; the content is not.
+
+It runs inside the HA companion app, logged in as a **child user** who is not an administrator.
 
 - The HA app already holds the child's HA session, so no separate login, token or install.
 - The child user is a normal HA user with no admin rights. Parent-only services refuse that user.
@@ -139,7 +143,7 @@ Open on screen-time tracking: the timer in the child page is the simplest and ne
 
 Each child gets their own **Home Assistant user**. The integration stores which HA user belongs to which child (`children.ha_user_id`).
 
-The child's identity comes from the HA login on that device. It never comes from a name picker or a number in the page.
+The child's identity comes from the HA login on that device. It never comes from a name picker or a number in the page. The same single child page serves every child; only the data shown changes.
 
 - The child page lists only chores where `chore.child_id` is the logged-in child.
 - The server checks the same on every call: Done, reject, buy screen time, start/stop timer. A request that names another child's chore or submission is refused, even if a child edits the page by hand.
