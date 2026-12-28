@@ -385,3 +385,4 @@ All parents get the alerts on all ticked devices: a Done waiting, and screen tim
 - **2026-12-28 — Any linked entity counts once.** Screen minutes count while any entity in the child's Screens list is on. Two screens on at once still count once. (Q3)
 - **2026-12-28 — Points-to-minutes rate is a parent-page setting; minutes never expire.** No daily cap on buying; the points balance is the limit. (Q4)
 - **2026-12-28 — A day is the calendar day in HA's local timezone, reset at midnight.** A Done belongs to the day it was pressed; a parent approving later still counts it to that day. Daily chores come back at midnight. Early bonus, "used today", reports and missed all use this day. (Q5)
+- **2026-12-28 — A Done stays waiting until a parent answers.** No expiry, no reminder in v1. While it waits, the child cannot press Done for that chore again on that day. Approval later still counts to the Done's day. (Q6)
