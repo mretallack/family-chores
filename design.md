@@ -1,6 +1,6 @@
 # Family Chores — Design
 
-Status: draft v0.3 — 2026-12-28 (after the design review)
+Status: draft v0.4 — 2026-12-28 (after the design review and open-decision review)
 Repo: `/home/mark/git/family-chores` (branch `main`; remote `origin` is https://github.com/mretallack/family-chores.git, pushed 2026-12-28)
 
 Install target: Home Assistant at home over HTTPS. HA reports version 2026.12.3, timezone `Europe/London`, `config_dir` `/config`.
@@ -69,6 +69,7 @@ Three parts.
    - Child panel: one custom panel registered by the integration, showing the child page for the logged-in child user. A user with no linked child sees a short "no chores linked" note.
    - Parent dashboard: a separate HA dashboard registered by the integration, admin-only through HA's own dashboard access control. See 6.4.
    - Events for automations: `family_chores_submitted`, `family_chores_approved`, `family_chores_rejected`, `family_chores_screen_time_zero`.
+   - Live updates: open pages subscribe over HA WebSocket; every change is pushed to the child page and parent dashboard. Refresh on focus is a fallback.
 
 2. **Child page** (child panel, child user).
    - Points balance.
@@ -161,7 +162,7 @@ Here HA is the core, so one custom integration is simpler and uses HA users, not
 | `ledger` | id, child_id, delta_points, reason (chore / early_bonus / parent_bonus / screen_time / adjustment), ref_id, at |
 | `screen_credits` | id, child_id, minutes, points_spent, at |
 | `screen_usage` | id, child_id, entity_id, started_at, ended_at, minutes, day |
-| `settings` | parents (HA user ids), notify_devices (notify service names), points_per_minute, approve_bonus |
+| `settings` | parents (HA user ids), notify_devices (notify service names), minutes_per_point, approve_bonus |
 
 - Points balance = sum of ledger deltas. Never below zero.
 - Minutes pool = sum of credits − minutes used. Never below zero; minutes over are kept as **over** usage.
@@ -227,6 +228,7 @@ Rules:
 - Turning a chore off stops new Dones; waiting ones stay and can still be answered.
 - Chores are archived, never hard-deleted. Old history stays.
 - A due time never approves or rejects by itself. It only marks the chore late. "Hide when late" takes it off the page.
+- A one-off chore whose due date passes unapproved is **missed** in reports, but stays on the child page marked late unless "Hide when late" is set. It can still be done late.
 - A Done stays waiting until a parent answers. No expiry, no reminder in v1.
 - Parent can edit points, repeat, due time or active flag at any time; past approvals keep what they were paid.
 
@@ -328,7 +330,7 @@ Rules:
 
 **Counting.** While any linked screen is on, the integration counts minutes. Two linked screens on at once still count once. All phone screen-on time counts, including pressing Done, checking points and lock-screen glances. Each on period is stored. HA's own clock is used, so a closed page or an HA restart does not lose time. The child page shows minutes left and minutes used today.
 
-**Buying.** Points buy minutes at the rate set on the parent page. The default is **1 point = 5 minutes**. Minutes go into the child's minute pool. The rate is one parent-page setting; minutes never expire. There is no daily cap on buying: the points balance is the limit.
+**Buying.** Points buy minutes at the rate set on the parent page. The default is **1 point = 5 minutes**. Minutes go into the child's minute pool. The rate is one parent-page setting; minutes never expire. There is no daily cap on buying: the points balance is the limit. If the rate does not divide evenly, the price **rounds up** to the next whole point (e.g. 10 min at 3 min per point = 3.33 points, charged 4).
 
 **At zero.** Parents get a notification ("Alex has used all screen time"). The child page says "Time is up". Time after zero is recorded as **over** minutes. Nothing locks or turns off a device. One alert when the pool runs out; if it is already zero when a screen starts, one alert too. No repeats while it stays zero. Adding minutes arms it again. A parent can give more points or minutes.
 
@@ -346,7 +348,7 @@ All parents get the alerts on all ticked devices. Each alert goes out once per e
 ## 7. Security and trust
 
 - Each child has an HA user account (non-admin). The integration checks on the server that a child can only see and act for their own child.
-- Parent actions require a parent HA user. A child user gets "no".
+- Parent actions require a parent HA user. A child user gets "no". Service calls from automations have no HA user; those are allowed, so an automation can approve or adjust, while a child user is still refused.
 - The parent dashboard is admin-only in HA's dashboard access control, so a child user cannot see it in the sidebar or open its URL. That is a second layer; the server check above still decides every parent action.
 - Nothing runs outside Home Assistant. No external service, no cloud storage.
 - The boundary is parental approval, not perfect proof: a child could press Done without doing the chore. That is why parents approve.
@@ -384,3 +386,8 @@ All parents get the alerts on all ticked devices. Each alert goes out once per e
 - **Q11 — Deploy from GitHub via Marketplace / HACS custom repository.** Not from this PC. Repo needs `custom_components/family_chores/`, `hacs.json`, versioned releases, README and MIT licence when published.
 - **Q12 — Default rate: 1 point = 5 minutes.** Set on the parent page; editable at any time. Buy 10 / 20 / 30 min = 2 / 4 / 6 points at the default.
 - **Q13 — Parent side is a separate HA dashboard.** Its own dashboard, admin-only in HA, so only admin users see and open it. One child panel for the children. Server-side parent checks still apply.
+- **Q14 — Buy prices round up.** When minutes per point does not divide the 10/20/30 packs evenly, round the point price up to the next whole point.
+- **Q15 — Automation calls to parent services are allowed.** A service call with no HA user (automation, script, Developer Tools) is allowed. A call from a child HA user is refused.
+- **Q16 — Rate setting is named `minutes_per_point`.** Stores 5 at the default (1 point = 5 minutes). Replaces the misleading `points_per_minute`.
+- **Q17 — Missed one-off stays on the child page marked late.** Missed counts in reports; "Hide when late" can still hide it. It can be done late.
+- **Q18 — Live page updates are pushed.** Child panel and parent dashboard subscribe over HA WebSocket and re-render on change. Refresh on focus is a fallback; no polling timer.

@@ -50,7 +50,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T1.4 — Core helper modules**
   - `day.py`: HA local timezone date helper, midnight reset timer that fires on local midnight, split usage across days (5, Q5).
   - `points.py`: balance = sum(ledger deltas), never below zero; minus adjustment takes only what exists; screen minutes pool = credits − used, never below zero; over minutes tracked separately (5, 6.3).
-  - `schedule.py`: is chore scheduled today (`one_off`, `daily`, `weekdays`); one-off done/approved logic; late detection; hide-when-late; missed calculation rules (6.2, 6.5).
+  - `schedule.py`: is chore scheduled today (`one_off`, `daily`, `weekdays`); one-off done/approved logic; late detection; hide-when-late; missed calculation rules (6.2, 6.5). A missed one-off stays visible marked late unless hide-when-late is set.
   - `submissions.py`: snapshot fields (title, points, early_bonus, due_at, day); early bonus earned if pressed before due (**press time, not approval time**); approval payout = points + early bonus + parent bonus with separate ledger lines; reject/retry rules (6.1–6.3, Q6–Q8).
   - One Done waiting per chore per day (across one-off, daily and weekdays). After approval the chore is done for that day. A pending Done from an earlier day stays waiting and counts to its press day, while the new day's scheduled chore can be pressed again if daily/weekday.
   - Midnight rollover also triggers sensor updates and page refresh; `used today` resets; daily chores return.
@@ -62,8 +62,8 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T1.6 — Buy minutes and pricing**
   - Convert minutes to points from the `minutes_per_point` setting (default 5). Packs 10 / 20 / 30 min.
   - Server checks the child has enough points; deduct via ledger line `screen_time`; add a `screen_credits` row; increase the minute pool; re-arm the zero alert.
-  - Decide and record the rounding rule when the rate does not divide evenly (e.g. 10 min at 3 min/point). Add to design.
-  - Unit tests: exact price at default rate, short balance refused, pool and ledger rows, re-arm after buy.
+  - Price rounds up to the next whole point when the rate does not divide evenly (Q14, e.g. 10 min at 3 min/point = 4 points).
+  - Unit tests: exact price at default rate, rounding up, short balance refused, pool and ledger rows, re-arm after buy.
 
 ## Phase 2 — Integration services, API, entities, events (sections 4, 6.4, 6.7)
 
@@ -71,7 +71,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - `family_chores.approve` (with optional `bonus_points`), `family_chores.reject` (optional `reason`), `family_chores.add_chore`, `family_chores.edit_chore`, `family_chores.adjust_points`, `family_chores.adjust_minutes`, plus child-facing services (`submit_done`, `buy_minutes`) or websocket equivalents.
   - Service schemas, validation and `services.yaml` (names, descriptions, fields) so they show in Developer Tools and work in automations.
   - Server permission checks: parent-only services refuse child users; child actions only for own child.
-  - Decide and document service auth for automation calls (no HA user context): design says automations may call them, so allow no-user calls while refusing a child user. Confirm during build.
+  - Service auth for automation calls (Q15): allow calls with no HA user context (automations, scripts, Developer Tools); refuse calls from a child HA user.
 - [ ] **T2.2 — Child/parent API**
   - HA WebSocket commands (or REST views) for all UI actions: get child page data; submit Done; buy minutes (via T1.6); parent list/add child/archive/reactivate child; add/edit/archive chore; approve/reject with reason; adjust points/minutes; settings get/set; reports get.
   - Every command checks logged-in HA user server-side: child → own data only; parent → all children; anything else refused (6.1, 7). A request naming another child's chore or submission is refused.
@@ -84,7 +84,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - `family_chores_submitted`, `family_chores_approved`, `family_chores_rejected`, `family_chores_screen_time_zero` fired with child/submission ids and points/minutes.
 - [ ] **T2.5 — Live updates to open pages**
   - Integration signals every data change (new Done, approve/reject, buy, adjust, screen tick) through HA dispatcher or events.
-  - Child panel and parent dashboard subscribe (WebSocket subscription) and re-render, with refresh on focus as fallback.
+  - Pushed over HA WebSocket subscription (Q18); child panel and parent dashboard re-render on change. Refresh on focus is the fallback; no polling timer.
   - Test: parent approves on one connection; child page updates without reload.
 - [ ] **T2.6 — Integration tests for Phase 2**
   - Config flow (add, defaults, options, validation, add-child form in Configure).
@@ -193,6 +193,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Child picker, range picker, the four views, simple tables/bars.
 - [ ] **T7.3 — Missed calculation and report tests**
   - Scheduled day with no approved submission = missed; one-off missed when due date passes unapproved; one-off no due date never missed; rejected with no later approval = missed.
+  - Missed one-off still shows on child page marked late unless hide-when-late (Q17).
   - Range boundary, midnight/timezone, empty data cases.
 
 ## Phase 8 — Packaging, install and docs (section 4.1, Q11)
@@ -239,16 +240,6 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T10.5 — Pocket money** (explicitly not now unless asked later).
 - [ ] **T10.6 — Auto-stop / locking the screen at zero** (explicitly not now; parents are only notified).
 - [ ] **T10.7 — Out of scope for v1:** photo proof, shared chores for two children, supervisor tasks, and the rest of the original add-on's features (recipes, calendar, lessons, shopping list).
-
-## Open decisions to settle during the build
-
-These came out of the task review and are not yet fixed in `design.md`:
-
-1. **Buy-price rounding** when minutes per point does not divide the 10/20/30 packs evenly. Decide a rule (e.g. round up to a whole point) and add it to the design.
-2. **Service calls from automations** have no HA user. Design allows Developer Tools and automations but also says parent actions need a parent user. Confirm the rule (proposed: allow no-user automation calls, refuse child users) and record it.
-3. **Setting name mismatch:** section 5 lists `settings.points_per_minute`, but section 6.7 and Q12 use minutes per point (default 5). Rename the stored setting to `minutes_per_point` in the design.
-4. **Missed one-off chore:** if a one-off chore's due date passes unapproved, the design marks it missed but does not say whether it stays on the child page. Decide and record.
-5. **Live update method** for child and parent pages: WebSocket subscription is proposed in T2.5; record the choice in the design once built.
 
 ## Done definition
 
