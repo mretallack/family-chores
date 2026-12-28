@@ -135,6 +135,26 @@ Points balance = sum of ledger deltas. Never allowed below zero.
 
 Open on screen-time tracking: the timer in the child page is the simplest and needs no extra hardware. Alternative later: let HA sense the child's device/TV state and count screen time automatically.
 
+### 6.1 Several children, kept apart
+
+Each child gets their own **Home Assistant user**. The integration stores which HA user belongs to which child (`children.ha_user_id`).
+
+The child's identity comes from the HA login on that device. It never comes from a name picker or a number in the page.
+
+- The child page lists only chores where `chore.child_id` is the logged-in child.
+- The server checks the same on every call: Done, reject, buy screen time, start/stop timer. A request that names another child's chore or submission is refused, even if a child edits the page by hand.
+- No child can see another child's balance, history or chores.
+- Parents use parent HA users. They see all children and can approve for all.
+
+| Action | Child (own) | Other child | Parent |
+|---|---|---|---|
+| See chores and points | Yes | No | All children |
+| Press Done | Own chores only | Refused | No |
+| Approve or reject | No | No | Yes |
+| Buy or use screen time | Own points only | No | Adjust |
+
+A shared device would need a login switch between children. Do not do that: give each child their own HA user and device. Every child needs their own `ha_user_id`; a child HA user with no link sees nothing.
+
 ## 7. Security and trust
 
 - Each child has an HA user account (non-admin). That account is limited to the family_chores panel and the child API. Deny parent services to it in the integration.
