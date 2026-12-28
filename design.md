@@ -120,7 +120,7 @@ Child taps "Stop"
 | Store | Fields |
 |---|---|
 | `children` | id, name, ha_user_id, colour/icon, active |
-| `chores` | id, child_id, title, icon, points, schedule (daily / weekday / any), active |
+| `chores` | id, child_id, title, icon, note, points, repeat (one_off / daily / weekdays), weekdays, due_at, hide_after_due, active, created_at |
 | `submissions` | id, chore_id, child_id, status (pending/approved/rejected), created_at, decided_at, decided_by |
 | `ledger` | id, child_id, delta_points, reason (chore / screen_time / adjustment), ref_id, at |
 | `screen_sessions` | id, child_id, started_at, stopped_at, minutes, points_spent |
@@ -159,6 +159,40 @@ The child's identity comes from the HA login on that device. It never comes from
 
 A shared device would need a login switch between children. Do not do that: give each child their own HA user and device. Every child needs their own `ha_user_id`; a child HA user with no link sees nothing.
 
+### 6.2 What a chore has
+
+Every chore belongs to one child. Each chore has:
+
+| Field | Needed | What it does |
+|---|---|---|
+| Name | Yes | What the child sees, e.g. "Tidy room". |
+| Points | Yes | Time credit for one approval. |
+| Repeat | Yes | One-off, every day, or chosen weekdays. |
+| Icon or picture | No | A picture the child knows. |
+| Short note | No | One line of how-to, e.g. "toys in the box". |
+| Due date and time | No | Deadline. After it the chore shows "late". |
+| Hide when late | No | If set, the chore leaves the page at the deadline. |
+| Active | Yes | Off hides the chore; old history stays. |
+
+Repeat choices:
+
+- **One-off** — shows until done and approved. Optional due date.
+- **Every day** — shows each day, once a day. Comes back at midnight.
+- **Chosen weekdays** — shows only on those days (e.g. Mon and Thu). Pick one day for weekly.
+
+**Cost:** a chore does not cost points. It **gives** points. Points are only spent on screen time. A late or missed chore loses no points; a parent can reject it.
+
+Rules:
+
+- A child can press Done once per chore per day while it is waiting approval.
+- A rejected chore goes back to the child's list and can be tried again.
+- A due time never approves or rejects by itself. It only marks the chore late. "Hide when late" takes it off the page.
+- Each approved chore adds one ledger entry with its points.
+- Parent can edit the points, repeat, due time or active flag at any time; past approvals keep the points they got.
+- Extra fields today: created date, last done date, number of times done.
+
+Not in the first version: photo proof, shared chores for two children, bonus points for being early, and supervisor tasks.
+
 ## 7. Security and trust
 
 - Each child has an HA user account (non-admin). That account is limited to the family_chores panel and the child API. Deny parent services to it in the integration.
@@ -175,7 +209,7 @@ A shared device would need a login switch between children. Do not do that: give
 4. One child now, or plan data for several from day one?
 5. Do parents want approval only from phone notifications, or also a small parent page inside HA?
 6. Can the child page fully hide HA's sidebar/header on the child's HA user? Check during build; if not clean, use the PWA fallback.
-7. Chore schedule: one-off, daily, or a list per day? Start with a simple "to do today" check.
+7. Chores: is the field list in 6.2 right? Anything to add or drop for the first version?
 8. Can a child media/money tie-in come later, or points are for screen time only?
 
 ## 9. Build plan (rough, not started)
