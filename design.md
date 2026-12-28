@@ -383,3 +383,4 @@ All parents get the alerts on all ticked devices: a Done waiting, and screen tim
 
 - **2026-12-28 — At zero, notify parents only.** No auto-stop. Extra minutes are recorded as over. Parents and notification devices are set on the parent page: parent HA users, and the HA app devices to notify. All devices use the HA app. (Q2)
 - **2026-12-28 — Any linked entity counts once.** Screen minutes count while any entity in the child's Screens list is on. Two screens on at once still count once. (Q3)
+- **2026-12-28 — Points-to-minutes rate is a parent-page setting; minutes never expire.** No daily cap on buying; the points balance is the limit. (Q4)
