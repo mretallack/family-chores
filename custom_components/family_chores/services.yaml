@@ -1,0 +1,222 @@
+approve:
+  name: Approve submission
+  description: Approve a pending Done and pay its points (parents or automations).
+  fields:
+    submission_id:
+      name: Submission ID
+      required: true
+      selector:
+        text:
+    bonus_points:
+      name: Bonus points
+      description: Extra points on top of the chore. Defaults to the approve bonus.
+      selector:
+        number:
+          min: 0
+          max: 100
+
+reject:
+  name: Reject submission
+  description: Reject a pending Done and send the chore back to the child.
+  fields:
+    submission_id:
+      name: Submission ID
+      required: true
+      selector:
+        text:
+    reason:
+      name: Reason
+      description: Optional short reason shown to the child.
+      selector:
+        text:
+
+add_chore:
+  name: Add chore
+  description: Add a new chore for a child.
+  fields:
+    child_id:
+      name: Child ID
+      required: true
+      selector:
+        text:
+    title:
+      name: Name
+      required: true
+      selector:
+        text:
+    points:
+      name: Points
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+    early_bonus:
+      name: Early bonus
+      selector:
+        number:
+          min: 0
+          max: 100
+    repeat:
+      name: Repeat
+      description: one_off, daily or weekdays.
+      selector:
+        text:
+    weekdays:
+      name: Weekdays
+      description: Monday=0 through Sunday=6.
+      selector:
+        object:
+    due_date:
+      name: Due date
+      description: YYYY-MM-DD.
+      selector:
+        text:
+    due_time:
+      name: Due time
+      description: HH:MM local time.
+      selector:
+        text:
+    hide_after_due:
+      name: Hide when late
+      selector:
+        boolean:
+    note:
+      name: Note
+      selector:
+        text:
+    icon:
+      name: Icon
+      selector:
+        icon:
+    active:
+      name: Active
+      selector:
+        boolean:
+
+edit_chore:
+  name: Edit chore
+  description: Edit an existing chore. Past approvals keep what they paid.
+  fields:
+    chore_id:
+      name: Chore ID
+      required: true
+      selector:
+        text:
+    title:
+      name: Name
+      selector:
+        text:
+    points:
+      name: Points
+      selector:
+        number:
+          min: 0
+          max: 100
+    early_bonus:
+      name: Early bonus
+      selector:
+        number:
+          min: 0
+          max: 100
+    repeat:
+      name: Repeat
+      selector:
+        text:
+    weekdays:
+      name: Weekdays
+      selector:
+        object:
+    due_date:
+      name: Due date
+      selector:
+        text:
+    due_time:
+      name: Due time
+      selector:
+        text:
+    hide_after_due:
+      name: Hide when late
+      selector:
+        boolean:
+    note:
+      name: Note
+      selector:
+        text:
+    icon:
+      name: Icon
+      selector:
+        icon:
+    active:
+      name: Active
+      selector:
+        boolean:
+
+adjust_points:
+  name: Adjust points
+  description: Give or take points by hand. A minus takes only what exists.
+  fields:
+    child_id:
+      name: Child ID
+      required: true
+      selector:
+        text:
+    delta:
+      name: Points delta
+      required: true
+      selector:
+        number:
+          min: -100
+          max: 100
+    reason:
+      name: Reason
+      selector:
+        text:
+
+adjust_minutes:
+  name: Adjust screen minutes
+  description: Give or remove screen minutes by hand.
+  fields:
+    child_id:
+      name: Child ID
+      required: true
+      selector:
+        text:
+    delta:
+      name: Minutes delta
+      required: true
+      selector:
+        number:
+          min: -600
+          max: 600
+    reason:
+      name: Reason
+      selector:
+        text:
+
+submit_done:
+  name: Submit Done
+  description: Child marks their own chore done.
+  fields:
+    chore_id:
+      name: Chore ID
+      required: true
+      selector:
+        text:
+
+buy_minutes:
+  name: Buy screen minutes
+  description: Child buys a 10, 20 or 30 minute pack with points.
+  fields:
+    minutes:
+      name: Minutes
+      required: true
+      selector:
+        select:
+          options:
+            - label: 10 minutes
+              value: "10"
+            - label: 20 minutes
+              value: "20"
+            - label: 30 minutes
+              value: "30"

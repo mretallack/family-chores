@@ -1,0 +1,13 @@
+{
+  "domain": "family_chores",
+  "name": "Family Chores",
+  "codeowners": ["@mretallack"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/mretallack/family-chores",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/mretallack/family-chores/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

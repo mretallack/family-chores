@@ -1,0 +1,54 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Family Chores",
+        "description": "Pick the parent Home Assistant users. Children and chores are added later on the parent page.",
+        "data": {
+          "parents": "Parent users"
+        }
+      }
+    },
+    "error": {
+      "parents": "Pick at least one parent user."
+    },
+    "abort": {
+      "single_instance_allowed": "Family Chores is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Family Chores",
+        "description": "Choose what to change.",
+        "menu_options": {
+          "parents": "Parent users",
+          "add_child": "Add child"
+        }
+      },
+      "parents": {
+        "title": "Parent users",
+        "description": "Parents must be Home Assistant administrators.",
+        "data": {
+          "parents": "Parent users"
+        }
+      },
+      "add_child": {
+        "title": "Add child",
+        "description": "Link a non-admin Home Assistant user as a child.",
+        "data": {
+          "ha_user_id": "Home Assistant user",
+          "name": "Child name"
+        }
+      }
+    },
+    "error": {
+      "base": "Could not save that. Check the values and try again.",
+      "parents": "Pick at least one parent user."
+    },
+    "abort": {
+      "not_loaded": "Family Chores is not loaded.",
+      "no_available_users": "There are no unlinked non-admin users to add."
+    }
+  }
+}
