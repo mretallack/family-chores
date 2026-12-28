@@ -115,14 +115,48 @@ Child taps "Stop"
   -> used minutes saved; time ends
 ```
 
+### 4.1 Where it runs and how it is installed
+
+It is a **Home Assistant custom integration**. It runs inside Home Assistant, not as a separate service on this PC.
+
+| Piece | Where it lives |
+|---|---|
+| Core code | `config/custom_components/family_chores/` in the HA config folder |
+| Data | HA storage, `.storage/family_chores` (backed up with HA) |
+| Entities | Normal HA sensors and services, made by the integration |
+| Child page | A custom HA panel, served by HA's own frontend |
+| Parent alerts | HA `mobile_app` notifications |
+
+Install, once:
+
+1. Copy the `family_chores` folder into HA's `config/custom_components/`.
+2. Restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Family Chores.**
+4. Add each child, link their HA user, add chores, pick parent users.
+
+Update: copy the new folder, restart HA (or reload the integration when HA allows).
+
+This PC is used to write and store the code (git). It is not needed at runtime. If the PC is off, chores still work. No MQTT broker, no MQTT discovery, no separate web server, no second login.
+
+### 4.2 Standalone PC app + MQTT — considered, not chosen
+
+The house pattern (GPStracker, OvenThermometer) would be a Python service on this PC with `config.yaml` and paho-mqtt + HA discovery. It fits a sensor device, but fits this app badly:
+
+- Points and minutes publish fine as sensors. **Approval does not fit**: every pending submission has its own id, and MQTT discovery makes static entities. Approving from HA would need scripts, dynamic topics, or a REST call back to the PC.
+- Parent notifications need the HA REST API plus a token, not the built-in `mobile_app` notify.
+- The child page would be a second web server on the PC. To show it in the HA app it would sit in a dashboard iframe. HA's login does not reach an iframe, so the child page would need its own secret link per child. A PWA also needs HTTPS.
+- The PC would have to stay on, and data would live outside HA's backup.
+
+So MQTT is only right if this were a hardware/sensor project. Here HA is the core, so one custom integration is simpler and uses HA users, notifications and storage directly.
+
 ## 5. Data model
 
 | Store | Fields |
 |---|---|
 | `children` | id, name, ha_user_id, colour/icon, active |
-| `chores` | id, child_id, title, icon, note, points, repeat (one_off / daily / weekdays), weekdays, due_at, hide_after_due, active, created_at |
-| `submissions` | id, chore_id, child_id, status (pending/approved/rejected), created_at, decided_at, decided_by |
-| `ledger` | id, child_id, delta_points, reason (chore / screen_time / adjustment), ref_id, at |
+| `chores` | id, child_id, title, icon, note, points, early_bonus, repeat (one_off / daily / weekdays), weekdays, due_at, hide_after_due, active, created_at |
+| `submissions` | id, chore_id, child_id, status (pending/approved/rejected), created_at, decided_at, decided_by, early_earned, bonus_points |
+| `ledger` | id, child_id, delta_points, reason (chore / early_bonus / parent_bonus / screen_time / adjustment), ref_id, at |
 | `screen_sessions` | id, child_id, started_at, stopped_at, minutes, points_spent |
 
 Points balance = sum of ledger deltas. Never allowed below zero.
@@ -171,6 +205,7 @@ Every chore belongs to one child. Each chore has:
 | Icon or picture | No | A picture the child knows. |
 | Short note | No | One line of how-to, e.g. "toys in the box". |
 | Due date and time | No | Deadline. After it the chore shows "late". |
+| Early bonus | No | Extra points if done before the due time. Needs a due time. |
 | Hide when late | No | If set, the chore leaves the page at the deadline. |
 | Active | Yes | Off hides the chore; old history stays. |
 
@@ -191,7 +226,25 @@ Rules:
 - Parent can edit the points, repeat, due time or active flag at any time; past approvals keep the points they got.
 - Extra fields today: created date, last done date, number of times done.
 
-Not in the first version: photo proof, shared chores for two children, bonus points for being early, and supervisor tasks.
+Not in the first version: photo proof, shared chores for two children, streak bonuses, and supervisor tasks.
+
+### 6.3 Bonus points
+
+Bonus points are extra points on top of a chore's usual points. They join the same balance and buy screen time the same way. Each bonus gets its own ledger line, so the child can see where it came from.
+
+**1. Early bonus (set on the chore).** Optional, and needs a due time. The child gets extra points if they press **Done** before the due time (e.g. +2). The time that counts is when the child pressed Done, not when the parent approved, so a slow approval never loses it. The child's page shows it beside the chore, e.g. "3 +2 if done by 18:00". A rejected chore pays nothing.
+
+**2. Parent bonus (given at approval).** Optional. When a parent approves, they can add extra points. The approval notification has two approve buttons: **Approve** and **Approve +2** (the amount is a setting, default 2). A parent can also give any amount with the `family_chores.approve` service or from a parent page later. History shows it clearly: "Tidy room 3 + 2 bonus".
+
+**3. Streak bonus (later).** Extra points after N scheduled days in a row. Only scheduled days count. A missed day resets the streak.
+
+Rules:
+
+- A bonus is paid only when a parent approves. Pressing Done never pays by itself.
+- Points for one approval = base points + early bonus (if earned) + parent bonus.
+- Ledger lines are separate: `chore`, `early_bonus`, `parent_bonus`.
+- A parent can still change points by hand at any time, plus or minus.
+- If a parent edits a chore's points later, old approvals keep what they were paid.
 
 ## 7. Security and trust
 
@@ -211,6 +264,7 @@ Not in the first version: photo proof, shared chores for two children, bonus poi
 6. Can the child page fully hide HA's sidebar/header on the child's HA user? Check during build; if not clean, use the PWA fallback.
 7. Chores: is the field list in 6.2 right? Anything to add or drop for the first version?
 8. Can a child media/money tie-in come later, or points are for screen time only?
+9. Where does HA run (HA OS, container, other), and how is its `config` folder reached for install and updates?
 
 ## 9. Build plan (rough, not started)
 
