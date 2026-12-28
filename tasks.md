@@ -198,7 +198,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 
 ## Phase 8 — Packaging, install and docs (section 4.1, Q11)
 
-- [ ] **T8.1 — HACS/Manifest compliance pass**
+- [x] **T8.1 — HACS/Manifest compliance pass (done 2026-12-28: brand icons, repo description and topics added; HACS + hassfest green)**
   - `manifest.json`, `hacs.json`, translations, `brand/` pass local `black`, `isort`, `pytest`, and (on GitHub) HACS + hassfest jobs.
   - Set GitHub repo description and topics (e.g. `home-assistant`, `hacs`, `chores`), as ukfuelfinder-ha does for HACS.
 - [ ] **T8.2 — README and install guide** *(README written; screenshots pending Phase 9)*
@@ -206,12 +206,12 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Setup children, chores, screens, notify devices; child device steps; screen pinning optional.
   - Document default rate (1 point = 5 minutes), parent bonus default 2, the four sensors parents can add to their own dashboards, and the events for automations.
   - Screenshots of child page and parent dashboard. Keep personal hostnames and home details out of the public README.
-- [ ] **T8.3 — Versioning and release process**
+- [x] **T8.3 — Versioning and release process (done 2026-12-28: v0.1.0 tagged and released)**
   - First release `v0.1.0` (tag + GitHub release) is needed before HACS can install the custom repository.
   - Bump `manifest.json` version + `CHANGELOG.md`; publish GitHub release; update in HACS; restart HA.
 - [x] **T8.4 — GitHub remote and first push (done 2026-12-28)**
   - Repo `mretallack/family-chores`; remote `origin` set; `main` pushed; default branch `main`.
-- [ ] **T8.5 — First CI run on GitHub**
+- [x] **T8.5 — First CI run on GitHub (done 2026-12-28: run 52361932646 all jobs green)**
   - Once the Phase 0 workflow is in place, confirm the push/PR run starts and all jobs pass: black, isort, pytest with coverage ≥90%, HACS validation, hassfest.
 
 ## Phase 9 — Live testing on HA and phones (section 9 step 6)
