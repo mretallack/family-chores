@@ -46,7 +46,7 @@ Fact: the children's Android devices already have the Home Assistant companion a
 
 | Option | How the child opens it | Lock-down | Verdict |
 |---|---|---|---|
-| **A. HA companion app + child-only panel** | Child user is logged in to the HA app. Its default page is a single child panel. | Screen pin the HA app. Hide HA chrome for the child user. | **Preferred.** Nothing new to install. Child user is non-admin. |
+| **A. HA companion app + child-only panel** | Child user is logged in to the HA app. Its default page is the Family Chores panel. | Chores guarded on the server. Screen pin the HA app if wanted. | **Preferred.** Nothing new to install. Child user is non-admin. Other HA pages may stay. |
 | **B. PWA installed from Chrome** | "Add to Home screen" creates an app icon. | Screen pin the PWA. | Good fallback. Needs HTTPS for a real PWA install. |
 | **C. Native Android app (sideload)** | Built APK installed with ADB. | True kiosk / lock task mode. | Most control, most work to build and update. |
 | **D. Kiosk browser app** | External app opens the child URL. | Strong kiosk lock. | Extra third-party app. |
@@ -62,12 +62,12 @@ It runs inside the HA companion app, logged in as a **child user** who is not an
 
 - The HA app already holds the child's HA session, so no separate login, token or install.
 - The child user is a normal HA user with no admin rights. Parent-only services refuse that user.
-- The child's HA user sees one panel (their child page). Hiding HA's own sidebar/header will be checked during the build (kiosk-mode custom component or theme trick). The HA app is pinned on the phones/tablets so the child stays in it.
+- The child's HA user opens the Family Chores panel as their default page. HA's other menus and pages stay: they are for lights and automations. Chores are protected on the server (section 7), not by hiding menus. Screen pinning the HA app is optional.
 - Parent approval lives with the parents: their own HA users and phones.
 
 Option B keeps the same child page code. The same page can also become a PWA later, or be wrapped in a tiny Android WebView app (Option C) without a rewrite.
 
-Assumption to confirm: the child's HA account has no access to parent dashboards/notifications.
+Other HA pages stay open to the child. That is fine: they hold lights, automations and the like. Chores and parent-only actions are guarded on the server.
 
 ## 4. Architecture
 
@@ -353,7 +353,7 @@ All parents get the alerts on all ticked devices: a Done waiting, and screen tim
 - Parents use their normal HA users. Approval requires a parent user.
 - The child page runs locally through HA. No external service, no cloud storage.
 - The boundary is parental approval, not perfect proof: a child could press Done without doing the chore. That is why parents approve.
-- Keep child user accounts separate so a child logging in cannot reach parent dashboards, settings or other children's data.
+- Chores security does not rely on hiding HA menus. A child may see other HA pages (lights, automations), but cannot approve, reject, adjust points, edit chores or see another child's data.
 
 ## 8. Open questions
 
@@ -362,7 +362,7 @@ All parents get the alerts on all ticked devices: a Done waiting, and screen tim
 3. Resolved: at zero, notify parents only. No auto-stop. Over minutes are recorded.
 4. One child now, or plan data for several from day one?
 5. Parent view: is the one parent page in 6.4 enough, or do parents also want a separate HA dashboard made for them?
-6. Can the child page fully hide HA's sidebar/header on the child's HA user? Check during build; if not clean, use the PWA fallback.
+6. Resolved: no need to hide HA menus. Other pages hold lights and automations. Only chores permissions matter.
 7. Chores: is the field list in 6.2 right? Anything to add or drop for the first version?
 8. Can a child media/money tie-in come later, or points are for screen time only?
 9. Where does HA run (HA OS, container, other), and how is its `config` folder reached for install and updates?
@@ -388,3 +388,4 @@ All parents get the alerts on all ticked devices: a Done waiting, and screen tim
 - **2026-12-28 — A Done stays waiting until a parent answers.** No expiry, no reminder in v1. While it waits, the child cannot press Done for that chore again on that day. Approval later still counts to the Done's day. (Q6)
 - **2026-12-28 — After a reject, the child can try again the same day with no limit.** Reject sends the chore back to the child's list; each new Done notifies parents again. A parent can add a short reject reason, shown to the child. (Q7)
 - **2026-12-28 — Snapshot the chore on Done.** A waiting Done keeps the name, points and early bonus it had when pressed. Edits apply to future Dones. Turning a chore off stops new Dones but leaves waiting ones. Chores are archived, never hard-deleted; history stays. (Q8)
+- **2026-12-28 — No kiosk or hidden HA menus.** Other HA pages hold lights, automations and the like. That is fine. The chores are guarded on the server: child users can only see and press Done for their own chores, and parent actions are refused. Optionally screen-pin the HA app on the phone. (Q9)
