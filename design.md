@@ -351,3 +351,7 @@ Rules:
 5. Screen time: buy minutes with points, start/stop timer, used minutes recorded.
 6. Child HA user + panel visibility, then test in the HA companion app on a child's device and a parent's phone.
 7. Later: reports tab, streak bonus, weekly report notification, sensor-triggered chores.
+
+## 10. Decisions log (from review)
+
+- **2026-12-28 — Screen time is tracked from the device in Home Assistant.** Not a Start/Stop timer on the child page. The parent links the screen device (e.g. the child's Android phone `binary_sensor.<device>_interactive`, or a TV/console entity) to the child. HA counts the minutes. The child page shows minutes left and used, with no timer buttons. Details (what counts, what at zero) below in the review.
