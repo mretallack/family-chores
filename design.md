@@ -74,7 +74,7 @@ Assumption to confirm: the child's HA account has no access to parent dashboards
 Three parts:
 
 1. **HA custom integration `family_chores`** — the core.
-   - Config flow: add children (name, colour/icon), add chores.
+   - Config flow: pick the parent HA users. Children and chores are added afterwards from the parent page.
    - Storage: HA `Store` in `.storage/family_chores` (JSON, local to HA, backed up with HA).
    - Entities: sensors for each child (points balance, pending count, screen-time minutes bought, screen-time minutes used today).
    - Services (parent only): `approve`, `reject`, `adjust_points`, `reset_screen_time`.
@@ -255,7 +255,7 @@ What it shows:
 | Section | What a parent sees and does |
 |---|---|
 | Waiting | Every pending chore, all children: who, chore, points, early bonus, when pressed. Buttons Approve, Approve +2, Reject. |
-| Children | Each child: points balance, screen-time minutes left and used today, timer running or not, chores waiting. |
+| Children | Each child: points balance, screen-time minutes left and used today, timer running or not, chores waiting. Add a child, rename, change colour or archive. |
 | Today | Per child, each chore: to do, waiting, approved, or missed. |
 | Chores | Add a new chore. Edit or turn off an existing one. Full field list from 6.2. |
 | History | Recent points and screen-time changes per child. |
@@ -298,6 +298,30 @@ Rules:
 - Parents can add these numbers to their own HA dashboards through normal HA history, since points and minutes are sensors.
 - Later: a weekly summary notification to parents (e.g. Sunday evening) and a simple chart on the Reports tab.
 
+### 6.6 Adding children
+
+Children are Home Assistant users first. The integration links each child to one HA user. It never creates HA users.
+
+To add a child:
+
+1. Make sure the child has an HA user, set to non-admin. (The kids already have these.) If not: **Settings → People → Users → Add user**.
+2. On the Family Chores parent page, open **Children → Add child**.
+3. Pick the HA user from the list. Only non-admin users with no child linked yet are shown.
+4. Type the child's name (default the user's name). Pick a colour and icon.
+5. Save.
+6. Add chores for the child on the **Chores** tab.
+7. On the child's device, open the HA app → Family Chores. Their page loads their own chores.
+
+Rules:
+
+- One HA user links to one child. One-to-one.
+- Admin users cannot be linked as children.
+- The same form is also in **Settings → Devices & services → Family Chores → Configure**, in case a parent is not using the parent page.
+- A user with no link sees neither the child page nor the parent view.
+- **Archive child**: hides them and stops their list. Old history stays. Their HA user is not touched. A parent can link them again later.
+- A newly linked child with no chores sees "No chores yet".
+- Parents are added the same way: a list of HA parent users, set at install (default all admins) and editable in Configure.
+
 ## 7. Security and trust
 
 - Each child has an HA user account (non-admin). That account is limited to the family_chores panel and the child API. Deny parent services to it in the integration.
@@ -322,7 +346,7 @@ Rules:
 
 1. Custom integration skeleton + config flow for children/users + storage + sensors.
 2. Child panel: list own chores, Done button, points balance.
-3. Parent panel: waiting list with Approve / Approve +2 / Reject; add and edit chores; adjust points.
+3. Parent panel: waiting list with Approve / Approve +2 / Reject; add a child (link HA user); add and edit chores; adjust points.
 4. Parent notification with Approve / Approve +2 / Reject.
 5. Screen time: buy minutes with points, start/stop timer, used minutes recorded.
 6. Child HA user + panel visibility, then test in the HA companion app on a child's device and a parent's phone.
