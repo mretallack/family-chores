@@ -88,10 +88,10 @@ Three parts:
    - Updates live (assumes 5–10 s polling or HA subscription; polling is simplest and fine).
 
 3. **Parent side** (inside HA, parent user).
-   - Actionable notification to the parent's phone when a child presses Done: "Alex — Table set (+3 pt)". Buttons: Approve / Reject.
-   - Fallback: services can be called from Developer Tools, an automation, or dashboard buttons.
-   - A small pending sensor per child so a dashboard can show what is waiting.
-   - Later (if wanted): a parent page like the child page, behind the parent user/PIN.
+   - **Parent page**: the same custom panel, but for a parent user it shows the parent view (see 6.4). Same login, role decides the view.
+   - Actionable notification to the parent's phone when a child presses Done: "Alex — Table set (+3 pt)". Buttons: Approve / Approve +2 / Reject.
+   - Fallback: services `family_chores.approve`, `reject`, `add_chore`, `adjust_points` callable from Developer Tools or automations.
+   - Sensors per child for HA dashboards: points balance, pending count, screen-time minutes left, minutes used today. Parent dashboards can show these too.
 
 Flow:
 
@@ -234,7 +234,7 @@ Bonus points are extra points on top of a chore's usual points. They join the sa
 
 **1. Early bonus (set on the chore).** Optional, and needs a due time. The child gets extra points if they press **Done** before the due time (e.g. +2). The time that counts is when the child pressed Done, not when the parent approved, so a slow approval never loses it. The child's page shows it beside the chore, e.g. "3 +2 if done by 18:00". A rejected chore pays nothing.
 
-**2. Parent bonus (given at approval).** Optional. When a parent approves, they can add extra points. The approval notification has two approve buttons: **Approve** and **Approve +2** (the amount is a setting, default 2). A parent can also give any amount with the `family_chores.approve` service or from a parent page later. History shows it clearly: "Tidy room 3 + 2 bonus".
+**2. Parent bonus (given at approval).** Optional. When a parent approves, they can add extra points. The approval notification has two approve buttons: **Approve** and **Approve +2** (the amount is a setting, default 2). A parent can also give any amount with the `family_chores.approve` service or from the parent page (6.4). History shows it clearly: "Tidy room 3 + 2 bonus".
 
 **3. Streak bonus (later).** Extra points after N scheduled days in a row. Only scheduled days count. A missed day resets the streak.
 
@@ -245,6 +245,37 @@ Rules:
 - Ledger lines are separate: `chore`, `early_bonus`, `parent_bonus`.
 - A parent can still change points by hand at any time, plus or minus.
 - If a parent edits a chore's points later, old approvals keep what they were paid.
+
+### 6.4 Parent view
+
+One page for parents, in the same panel and HA app. A parent HA user sees this view; a child user never does (checked on the server).
+
+What it shows:
+
+| Section | What a parent sees and does |
+|---|---|
+| Waiting | Every pending chore, all children: who, chore, points, early bonus, when pressed. Buttons Approve, Approve +2, Reject. |
+| Children | Each child: points balance, screen-time minutes left and used today, timer running or not, chores waiting. |
+| Today | Per child, each chore: to do, waiting, approved, or missed. |
+| Chores | Add a new chore. Edit or turn off an existing one. Full field list from 6.2. |
+| History | Recent points and screen-time changes per child. |
+| Adjust | Give or take points by hand with a reason. |
+
+Adding a chore, in the parent view:
+
+1. Open **Add chore**.
+2. Pick the child, type the name, pick points.
+3. Pick repeat: one-off, every day, or chosen weekdays.
+4. Optional: picture, note, due time, early bonus, hide when late.
+5. Save. It shows on that child's page straight away.
+
+Who counts as a parent:
+
+- The integration stores a list of parent HA users. Set it at setup: pick users, or default to all administrators.
+- Parent checks happen on the server for every parent action. A child user gets "no".
+- No extra PIN. The HA login protects the parent view. A PIN can be added later if wanted.
+
+Monitoring from normal HA dashboards (optional): each child has sensors for points, pending count and screen time, plus events when a chore is pressed, approved or rejected. Parents can put those on their own dashboard or automations.
 
 ## 7. Security and trust
 
@@ -260,7 +291,7 @@ Rules:
 2. Screen time recording: is the Start/Stop timer in the child page enough, or should HA track the device/TV itself?
 3. At zero screen time, should anything stop automatically, or only show "time is up"?
 4. One child now, or plan data for several from day one?
-5. Do parents want approval only from phone notifications, or also a small parent page inside HA?
+5. Parent view: is the one parent page in 6.4 enough, or do parents also want a separate HA dashboard made for them?
 6. Can the child page fully hide HA's sidebar/header on the child's HA user? Check during build; if not clean, use the PWA fallback.
 7. Chores: is the field list in 6.2 right? Anything to add or drop for the first version?
 8. Can a child media/money tie-in come later, or points are for screen time only?
@@ -268,9 +299,10 @@ Rules:
 
 ## 9. Build plan (rough, not started)
 
-1. Custom integration skeleton + config flow for one child + storage + sensors.
-2. Child panel: list chores, Done button, points balance.
-3. Parent notification with Approve/Reject + approve/reject services.
-4. Screen time: buy minutes with points, start/stop timer, used minutes recorded.
-5. Child HA user + panel visibility, then test in the HA companion app on the child's device.
-6. Later: multiple children, history view, schedules, sensor-triggered chores.
+1. Custom integration skeleton + config flow for children/users + storage + sensors.
+2. Child panel: list own chores, Done button, points balance.
+3. Parent panel: waiting list with Approve / Approve +2 / Reject; add and edit chores; adjust points.
+4. Parent notification with Approve / Approve +2 / Reject.
+5. Screen time: buy minutes with points, start/stop timer, used minutes recorded.
+6. Child HA user + panel visibility, then test in the HA companion app on a child's device and a parent's phone.
+7. Later: history view, streak bonus, sensor-triggered chores.
