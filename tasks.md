@@ -10,10 +10,11 @@ Legend: `[ ]` todo, `[x]` done.
 CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/validate.yml`. Its relevant checks are black, isort, pytest with coverage gate (90%), HACS validation and hassfest. Its `ukfuelfinder` pip dependency and network-test ignores are project specific and are not copied.
 
 - [ ] **T0.1 — Project tooling files**
-  - `requirements-dev.txt`: `pytest`, `pytest-homeassistant-custom-component`, `pytest-cov`, `black`, `isort`.
+  - `requirements-dev.txt`: `pytest`, `pytest-homeassistant-custom-component` (version supporting HA 2026.12.x), `pytest-cov`, `black`, `isort`.
   - `pyproject.toml`: pytest (`testpaths = ["tests"]`, `asyncio_mode = "auto"`, `asyncio_default_fixture_loop_scope = "function"`), coverage (`source = ["custom_components/family_chores"]`), black (`line-length = 100`, `target-version = ["py313"]`), isort (`profile = "black"`, `line_length = 100`).
   - `.gitignore`: Python caches, `.pytest_cache/`, `.coverage`, `htmlcov/`, `.mypy_cache/`, `.env*`, test artifacts.
   - Optional `mypy` settings in `pyproject.toml` for local checks (ukfuelfinder has them; its CI does not run mypy).
+  - `tests/conftest.py`: `enable_custom_integrations`, HA user fixtures (admin parent, child user, unlinked user), `freezer` for clock tests, mock `mobile_app` notify services.
 - [ ] **T0.2 — GitHub Actions workflow `.github/workflows/validate.yml`**
   - Triggers: `push` to `main` and `dev`, `pull_request`, nightly `schedule` (`0 0 * * *`), `workflow_dispatch`.
   - `permissions: {}` at the top.
@@ -21,6 +22,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Job `validate-hacs`: `hacs/action@main` with `category: "integration"`.
   - Job `validate-hassfest`: `home-assistant/actions/hassfest@master`.
   - Run the same commands locally before first push.
+  - Jobs go green once the skeleton and first tests exist (T1.1/T1.5); first full green run is tracked in T8.5.
 - [ ] **T0.3 — `hacs.json` at repo root**
   - `name: "Family Chores"`, `render_readme: true`, `homeassistant` minimum version (e.g. `2026.12.0`), `country: "GB"`.
 - [ ] **T0.4 — Repo docs and licence (before publishing)**
@@ -32,48 +34,67 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 ## Phase 1 — Core integration skeleton (section 4)
 
 - [ ] **T1.1 — Integration folder and manifest**
-  - `custom_components/family_chores/manifest.json`: domain `family_chores`, name, version, `config_flow: true`, `iot_class: local_push`, `integration_type: hub` (or `service`), `requirements: []`, `dependencies: ["http", "websocket_api", "frontend", "panel_custom"]`.
+  - `custom_components/family_chores/manifest.json`: domain `family_chores`, name, version, `config_flow: true`, `iot_class: local_push`, `integration_type: hub` (or `service`), `requirements: []`, `dependencies: ["http", "websocket_api", "frontend", "panel_custom"]`, plus hassfest-required keys `codeowners`, `documentation`, `issue_tracker`.
   - `const.py`: domain, storage key `family_chores`, event names, defaults (`DEFAULT_MINUTES_PER_POINT = 5`, `DEFAULT_APPROVE_BONUS = 2`), repeat types, ledger reasons.
   - `strings.json` and `translations/en.json` (config flow, options flow, service names, errors).
 - [ ] **T1.2 — Config flow: parent HA users**
   - On add integration: pick parent HA users (default all administrators), stored in `settings.parents`.
   - Options flow (Settings → Devices & services → Family Chores → Configure): edit parents; same form reachable from parent dashboard Settings.
+  - Options/Configure flow also offers the **add child** form (link an HA user to a child), per 6.6, for parents not using the parent dashboard.
   - Config entry setup creates/loads storage and registers panel, dashboard and listeners; unload reverses them.
 - [ ] **T1.3 — Storage layer (section 5)**
   - HA `Store` at `.storage/family_chores`, JSON schema matching section 5: `children`, `chores`, `submissions`, `ledger`, `screen_credits`, `screen_usage`, `settings`.
   - Defaults/normalisation on load; atomic save; survives restart.
   - IDs: stable unique ids for children, chores, submissions, ledger, credits, usage.
+  - Store a schema version key for future migrations.
 - [ ] **T1.4 — Core helper modules**
   - `day.py`: HA local timezone date helper, midnight reset timer that fires on local midnight, split usage across days (5, Q5).
   - `points.py`: balance = sum(ledger deltas), never below zero; minus adjustment takes only what exists; screen minutes pool = credits − used, never below zero; over minutes tracked separately (5, 6.3).
   - `schedule.py`: is chore scheduled today (`one_off`, `daily`, `weekdays`); one-off done/approved logic; late detection; hide-when-late; missed calculation rules (6.2, 6.5).
-  - `submissions.py`: snapshot fields (title, points, early_bonus, due_at, day); early bonus earned if pressed before due; approval payout = points + early bonus + parent bonus with separate ledger lines; reject/retry rules (6.1–6.3, Q6–Q8).
+  - `submissions.py`: snapshot fields (title, points, early_bonus, due_at, day); early bonus earned if pressed before due (**press time, not approval time**); approval payout = points + early bonus + parent bonus with separate ledger lines; reject/retry rules (6.1–6.3, Q6–Q8).
+  - One Done waiting per chore per day (across one-off, daily and weekdays). After approval the chore is done for that day. A pending Done from an earlier day stays waiting and counts to its press day, while the new day's scheduled chore can be pressed again if daily/weekday.
+  - Midnight rollover also triggers sensor updates and page refresh; `used today` resets; daily chores return.
 - [ ] **T1.5 — Unit tests for Phase 1**
-  - Day boundary, midnight reset, timezone (Europe/London), DST edge.
+  - Day boundary, midnight reset, timezone (Europe/London), DST edge; weekday match in local timezone.
   - Balance never below zero; adjustment clamp; pool maths; over minutes; split at midnight.
   - Schedule: one-off, daily, weekdays, no-due one-off never missed, rejected-then-approved counts approved.
-  - Snapshot and bonus rules; editing chore does not change past submissions.
+  - Snapshot and bonus rules (press time vs approval time); editing chore does not change past submissions; pending from earlier day.
+- [ ] **T1.6 — Buy minutes and pricing**
+  - Convert minutes to points from the `minutes_per_point` setting (default 5). Packs 10 / 20 / 30 min.
+  - Server checks the child has enough points; deduct via ledger line `screen_time`; add a `screen_credits` row; increase the minute pool; re-arm the zero alert.
+  - Decide and record the rounding rule when the rate does not divide evenly (e.g. 10 min at 3 min/point). Add to design.
+  - Unit tests: exact price at default rate, short balance refused, pool and ledger rows, re-arm after buy.
 
 ## Phase 2 — Integration services, API, entities, events (sections 4, 6.4, 6.7)
 
 - [ ] **T2.1 — Services (parent only)**
   - `family_chores.approve` (with optional `bonus_points`), `family_chores.reject` (optional `reason`), `family_chores.add_chore`, `family_chores.edit_chore`, `family_chores.adjust_points`, `family_chores.adjust_minutes`, plus child-facing services (`submit_done`, `buy_minutes`) or websocket equivalents.
+  - Service schemas, validation and `services.yaml` (names, descriptions, fields) so they show in Developer Tools and work in automations.
   - Server permission checks: parent-only services refuse child users; child actions only for own child.
+  - Decide and document service auth for automation calls (no HA user context): design says automations may call them, so allow no-user calls while refusing a child user. Confirm during build.
 - [ ] **T2.2 — Child/parent API**
-  - HA WebSocket commands (or REST views) for all UI actions: get child page data; submit Done; buy minutes; parent list/add child/archive; add/edit/archive chore; approve/reject with reason; adjust points/minutes; settings get/set; reports get.
-  - Every command checks logged-in HA user server-side: child → own data only; parent → all children; anything else refused (6.1, 7).
+  - HA WebSocket commands (or REST views) for all UI actions: get child page data; submit Done; buy minutes (via T1.6); parent list/add child/archive/reactivate child; add/edit/archive chore; approve/reject with reason; adjust points/minutes; settings get/set; reports get.
+  - Every command checks logged-in HA user server-side: child → own data only; parent → all children; anything else refused (6.1, 7). A request naming another child's chore or submission is refused.
   - Snapshot on Done; pending lock; retry after reject; mark already decided on second approval attempt.
+  - Reject reason length limit and input validation on names/points/minutes/dates; refuse invalid values.
 - [ ] **T2.3 — Sensors per child**
   - Points balance, pending count, screen-time minutes left, screen-time minutes used today (per design 4).
-  - Unique ids, names, device info; update on every data change; attributes where helpful (over minutes).
+  - Unique ids, names, device info; update on every data change and at midnight; attributes where helpful (over minutes).
 - [ ] **T2.4 — Events**
   - `family_chores_submitted`, `family_chores_approved`, `family_chores_rejected`, `family_chores_screen_time_zero` fired with child/submission ids and points/minutes.
-- [ ] **T2.5 — Integration tests for Phase 2**
-  - Config flow (add, defaults, options, validation).
-  - Services success and refusal paths (child user refused, wrong-child refused).
+- [ ] **T2.5 — Live updates to open pages**
+  - Integration signals every data change (new Done, approve/reject, buy, adjust, screen tick) through HA dispatcher or events.
+  - Child panel and parent dashboard subscribe (WebSocket subscription) and re-render, with refresh on focus as fallback.
+  - Test: parent approves on one connection; child page updates without reload.
+- [ ] **T2.6 — Integration tests for Phase 2**
+  - Config flow (add, defaults, options, validation, add-child form in Configure).
+  - Services success and refusal paths (child user refused, wrong-child refused, automation/no-user rule).
   - WebSocket commands end to end with real HA user fixtures.
   - Sensors update and show correct values; events fire once.
-  - Storage persists across reload/restart.
+  - Storage persists across reload/restart: pending Dones, points, credits, usage and settings survive; midnight timer re-armed; listeners reattached.
+- [ ] **T2.7 — Full-flow integration test**
+  - One test from Done → notify → approve → ledger → sensor → buy → screen on → screen minutes used → zero event → over minutes → report.
+  - Also reject → retry → approve path, and check no points before approval.
 
 ## Phase 3 — Parent dashboard (sections 4, 6.4; separate, admin-only)
 
@@ -82,7 +103,8 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Panel loads static frontend assets served by HA; only admin users can fetch.
 - [ ] **T3.2 — Waiting section**
   - All pending Dones across children: who, chore, points, early bonus, pressed time.
-  - Buttons Approve, Approve +2 (amount from setting), Reject with optional reason.
+  - Buttons Approve, Approve +N (N from the approve-bonus setting, default 2), Reject with optional reason.
+  - Custom bonus field on approval: a parent can give any extra points amount, not only the preset (6.3).
   - Decided-elsewhere shows "already approved" / "already rejected".
 - [ ] **T3.3 — Children section**
   - Per child: points, minutes left, used today, over minutes, waiting count.
@@ -90,9 +112,11 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - One-to-one HA user link enforced; admins refused as children; archived child keeps history and stops list.
 - [ ] **T3.4 — Today section**
   - Per child each chore status: to do, waiting, approved, late, missed.
+  - Pending Done from an earlier day still shows, labelled with its press day.
 - [ ] **T3.5 — Chores section**
-  - Add/edit/off/archive chore; full fields (6.2): name, points, repeat + weekdays, icon/picture, note, due date/time, early bonus (requires due time), hide when late, active.
-  - Edits apply to future Dones only; archive never hard-deletes; turning off stops new Dones only.
+  - Add/edit/off/archive chore; full fields (6.2): name, points, repeat + weekdays, icon/picture, note, due date/time, early bonus (requires due time), hide when late (requires due date/time), active.
+  - Validation: at least one weekday for weekdays repeat; points are a non-negative whole number; early bonus needs due time.
+  - Edits apply to future Dones only; archive never hard-deletes; turning off stops new Dones only; waiting Dones stay answerable.
 - [ ] **T3.6 — History section**
   - Recent points, screen-time and screen-usage changes per child with reasons and refs.
 - [ ] **T3.7 — Adjust section**
@@ -102,6 +126,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Saving updates storage and re-renders.
 - [ ] **T3.9 — Dashboard tests**
   - API-level tests for each dashboard action and permission; frontend smoke test if practical.
+  - Empty states (no children, no chores, no history) and live refresh via T2.5.
 
 ## Phase 4 — Child panel (sections 3, 4; one page for all children)
 
@@ -115,10 +140,13 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Nothing about other children; editable page cannot reach other data (server guards).
 - [ ] **T4.3 — Waiting, history and reject reasons**
   - What is waiting for a parent; approved history; rejected items with optional reason; Done locked while pending that day; retry allowed after reject.
+  - Child history also shows own point changes (adjustments, bonuses) and screen-time changes (buys, usage), per section 6.
 - [ ] **T4.4 — Screen-time section**
-  - Minutes left, minutes used today, over minutes; Buy 10 / 20 / 30 min buttons with point prices from rate; disabled when points short; "Time is up" state at zero; no Start/Stop timer buttons.
+  - Minutes left, minutes used today, over minutes; Buy 10 / 20 / 30 min buttons with point prices from rate (T1.6); disabled when points short; "Time is up" state at zero; no Start/Stop timer buttons.
+  - Updates live when a parent approves or adjusts (T2.5).
 - [ ] **T4.5 — Child panel tests**
   - Permission tests: child only sees own chores/points, cannot submit another child's chore, cannot approve/reject, cannot buy for another child.
+  - States: unlinked user sees "No chores linked"; linked child with no chores sees "No chores yet"; time-is-up state; rejected reason shown.
   - UI logic tests or browser smoke test on Android-sized viewport.
 
 ## Phase 5 — Parent notifications (sections 4, 6.3, 6.7)
@@ -127,12 +155,12 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Find all `mobile_app` notify services; send each alert once to every ticked device of every parent.
   - Skip devices unticked; handle missing/unavailable notify service gracefully.
 - [ ] **T5.2 — Done notification with actions**
-  - On new Done: title/body naming child and chore with points/early bonus; actions Approve, Approve +2, Reject.
-  - Action handler via `mobile_app_notification_action` event: approve/reject; reject opens/closes with optional reason flow if practical.
-  - Approval from two parents: second gets "already approved/rejected".
+  - On new Done (including a retry after reject): title/body naming child and chore with points/early bonus; actions Approve, Approve +N (N from setting), Reject. Embed submission id in the action id.
+  - Action handler via `mobile_app_notification_action` event: approve/reject; reject from notification is without reason (reason can be given on the parent page); verify handler is a parent and submission is still pending.
+  - Approval from two parents: second gets "already approved/rejected"; stale or unknown ids handled cleanly.
 - [ ] **T5.3 — Screen-time-zero alert**
   - Alert "child has used all screen time" when pool reaches zero, and when a screen starts while pool is already zero.
-  - No repeat while it stays zero; re-arm once minutes are added (Q2, 6.7).
+  - No repeat while it stays zero; re-arm once minutes are added (buy minutes or adjust minutes) (Q2, 6.7).
 - [ ] **T5.4 — Notification tests**
   - Mock notify services; assert payloads, actions, ticked devices only, one-per-event, zero-alert arming rules.
 
@@ -141,6 +169,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T6.1 — Screen entity linking**
   - Per child Screens list stores HA entity ids; parent edits via Children section.
   - Validate entity exists and is on/off style (`binary_sensor.*_interactive` suggested).
+  - `unknown`/`unavailable` counts as off; removing an entity while it is on closes the open usage period first.
 - [ ] **T6.2 — On-period counting**
   - Listen to linked entities state changes (and restore on HA start); record screen_usage rows start/end.
   - Count minutes while any linked entity is on; two on at once counts once (Q3).
@@ -149,7 +178,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T6.3 — Pool, over minutes and zero alert**
   - Against minute pool: used today, over minutes after zero; never below-zero pool; fire `family_chores_screen_time_zero` and the zero alert per T5.3.
 - [ ] **T6.4 — Screen-time tests**
-  - State-change tests for single/multiple entities, overlap counts once, restart resume, midnight split, deletion of entity, zero-alert once then re-arm.
+  - State-change tests for single/multiple entities, overlap counts once, restart resume, midnight split, deletion of entity while on, unavailable treated as off, zero-alert once then re-arm; over minutes after zero.
 
 ## Phase 7 — Reports (section 6.5)
 
@@ -170,11 +199,14 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 
 - [ ] **T8.1 — HACS/Manifest compliance pass**
   - `manifest.json`, `hacs.json`, translations, `brand/` pass local `black`, `isort`, `pytest`, and (on GitHub) HACS + hassfest jobs.
+  - Set GitHub repo description and topics (e.g. `home-assistant`, `hacs`, `chores`), as ukfuelfinder-ha does for HACS.
 - [ ] **T8.2 — README and install guide**
   - Install via Marketplace / HACS custom repository → Integration → restart HA → Add integration → pick parents.
   - Setup children, chores, screens, notify devices; child device steps; screen pinning optional.
-  - Screenshots of child page and parent dashboard.
+  - Document default rate (1 point = 5 minutes), parent bonus default 2, the four sensors parents can add to their own dashboards, and the events for automations.
+  - Screenshots of child page and parent dashboard. Keep personal hostnames and home details out of the public README.
 - [ ] **T8.3 — Versioning and release process**
+  - First release `v0.1.0` (tag + GitHub release) is needed before HACS can install the custom repository.
   - Bump `manifest.json` version + `CHANGELOG.md`; publish GitHub release; update in HACS; restart HA.
 - [x] **T8.4 — GitHub remote and first push (done 2026-12-28)**
   - Repo `mretallack/family-chores`; remote `origin` set; `main` pushed; default branch `main`.
@@ -184,12 +216,13 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 ## Phase 9 — Live testing on HA and phones (section 9 step 6)
 
 - [ ] **T9.1 — Install on live HA**
-  - Install via HACS custom repository (or dev copy) on HA 2026.12.3; add integration; pick parents; create a test child user and link.
+  - Install via HACS custom repository (needs the T8.3 release) on HA 2026.12.3; add integration; pick parent admin users; create a test child user (non-admin) and link.
 - [ ] **T9.2 — Parent dashboard on parent phone**
   - Admin sees dashboard; child user does not see it and its URL refuses.
   - Add child, add chores (each repeat type), approve, reject with reason, adjust, edit settings.
 - [ ] **T9.3 — Child page on child Android phone (HA app)**
   - Done flow, pending state, retry after reject, buy minutes, balance/pool updates, "No chores linked" check.
+  - Live update: parent approves on parent phone and child page updates without a manual reload.
 - [ ] **T9.4 — Notifications on phones**
   - Done notification Approve / Approve +2 / Reject actions work; double-parent decision message; screen-zero alert once and re-arm.
 - [ ] **T9.5 — Screen-time real-device check**
@@ -205,6 +238,17 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T10.4 — Parent PIN for parent view** (optional, if wanted).
 - [ ] **T10.5 — Pocket money** (explicitly not now unless asked later).
 - [ ] **T10.6 — Auto-stop / locking the screen at zero** (explicitly not now; parents are only notified).
+- [ ] **T10.7 — Out of scope for v1:** photo proof, shared chores for two children, supervisor tasks, and the rest of the original add-on's features (recipes, calendar, lessons, shopping list).
+
+## Open decisions to settle during the build
+
+These came out of the task review and are not yet fixed in `design.md`:
+
+1. **Buy-price rounding** when minutes per point does not divide the 10/20/30 packs evenly. Decide a rule (e.g. round up to a whole point) and add it to the design.
+2. **Service calls from automations** have no HA user. Design allows Developer Tools and automations but also says parent actions need a parent user. Confirm the rule (proposed: allow no-user automation calls, refuse child users) and record it.
+3. **Setting name mismatch:** section 5 lists `settings.points_per_minute`, but section 6.7 and Q12 use minutes per point (default 5). Rename the stored setting to `minutes_per_point` in the design.
+4. **Missed one-off chore:** if a one-off chore's due date passes unapproved, the design marks it missed but does not say whether it stays on the child page. Decide and record.
+5. **Live update method** for child and parent pages: WebSocket subscription is proposed in T2.5; record the choice in the design once built.
 
 ## Done definition
 
