@@ -1,6 +1,6 @@
 # Family Chores — Design
 
-Status: draft v0.4 — 2026-12-28 (after the design review and open-decision review)
+Status: draft v0.5 — 2026-12-28 (data model aligned with the built integration)
 Repo: `/home/mark/git/family-chores` (branch `main`; remote `origin` is https://github.com/mretallack/family-chores.git, pushed 2026-12-28)
 
 Install target: Home Assistant at home over HTTPS. HA reports version 2026.12.3, timezone `Europe/London`, `config_dir` `/config`.
@@ -64,8 +64,8 @@ Three parts.
    - Config flow: pick the parent HA users. Children and chores are added afterwards on the parent page.
    - Storage: HA `Store` in `.storage/family_chores` (JSON, local to HA, backed up with HA).
    - Entities: sensors per child for points balance, pending count, screen-time minutes left, screen-time minutes used today.
-   - Services (parent only): `approve`, `reject`, `add_chore`, `adjust_points`, `adjust_minutes`.
-   - Child API: HA WebSocket commands or REST endpoints, authenticated as the HA user. The integration checks the child user may only act for their own child.
+   - Services: parent services `approve`, `reject`, `add_chore`, `edit_chore`, `adjust_points`, `adjust_minutes`; child-facing services `submit_done`, `buy_minutes`.
+   - Child API: HA WebSocket commands, authenticated as the HA user. The integration checks the child user may only act for their own child.
    - Child panel: one custom panel registered by the integration, showing the child page for the logged-in child user. A user with no linked child sees a short "no chores linked" note.
    - Parent dashboard: a separate HA dashboard registered by the integration, admin-only through HA's own dashboard access control. See 6.4.
    - Events for automations: `family_chores_submitted`, `family_chores_approved`, `family_chores_rejected`, `family_chores_screen_time_zero`.
@@ -156,12 +156,13 @@ Here HA is the core, so one custom integration is simpler and uses HA users, not
 
 | Store | Fields |
 |---|---|
-| `children` | id, name, ha_user_id, colour/icon, screen_entities (list of HA entity ids), active, created_at |
-| `chores` | id, child_id, title, icon, note, points, early_bonus, repeat (one_off / daily / weekdays), weekdays, due_at, hide_after_due, active, archived, created_at |
-| `submissions` | id, chore_id, child_id, status (pending/approved/rejected), created_at (pressed time), decided_at, decided_by, early_earned, bonus_points, reject_reason, snapshot (title, points, early_bonus, due_at, day) |
-| `ledger` | id, child_id, delta_points, reason (chore / early_bonus / parent_bonus / screen_time / adjustment), ref_id, at |
-| `screen_credits` | id, child_id, minutes, points_spent, at |
-| `screen_usage` | id, child_id, entity_id, started_at, ended_at, minutes, day |
+| `children` | id, name, ha_user_id, colour, icon, screen_entities (list of HA entity ids), active, created_at, zero_alert_armed |
+| `chores` | id, child_id, title, icon, note, points, early_bonus, repeat (one_off / daily / weekdays), weekdays, due_date, due_time, hide_after_due, active, archived, created_at |
+| `submissions` | id, chore_id, child_id, status (pending/approved/rejected), created_at (pressed time), decided_at, decided_by, early_earned, bonus_points, reject_reason, snapshot (title, points, early_bonus, due_at, day, icon, note) |
+| `ledger` | id, child_id, delta_points, reason (chore / early_bonus / parent_bonus / screen_time / adjustment), ref_id, at, note |
+| `screen_credits` | id, child_id, minutes, points_spent, at, note |
+| `screen_usage` | id, child_id, entity_id, started_at, ended_at, minutes, over_minutes, day |
+| `screen_sessions` | per active child: started_at, last_at, entity_id (open on-period across restarts and ticks) |
 | `settings` | parents (HA user ids), notify_devices (notify service names), minutes_per_point, approve_bonus |
 
 - Points balance = sum of ledger deltas. Never below zero.

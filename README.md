@@ -1,0 +1,118 @@
+# Family Chores
+
+A small Home Assistant custom integration for family chores.
+
+A child taps **Done** on their own child page. A parent **approves** it. The child collects **points**. Points buy **screen time**, and Home Assistant records the screen time used from the child's device.
+
+- Child side: one HA custom panel (`/family-chores`) for the logged-in non-admin HA user, in the Home Assistant Android companion app.
+- Parent side: a separate admin-only HA dashboard (`/family-chores-parents`) registered by the integration.
+- Source of truth: Home Assistant. Data is stored in `.storage/family_chores` (local, backed up with HA). No cloud service.
+
+## Requirements
+
+- Home Assistant 2026.2 or newer.
+- Home Assistant Android companion app on each child's device.
+- One non-admin HA user per child, and one admin HA user per parent.
+- For screen-time tracking on an Android phone: the HA companion app's screen-on entity, usually `binary_sensor.<device>_interactive`.
+
+## Install
+
+1. In HACS (or the Home Assistant Marketplace), add this repository `mretallack/family-chores` as a custom repository of type **Integration**, or install the integration from the repository's latest release.
+2. Restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration → Family Chores**.
+4. Pick the parent HA admin users and save. The integration creates its storage, sensors, child panel and admin-only parent dashboard.
+
+The integration is also available from **Settings → Devices & services → Family Chores → Configure** to edit parents or add a child without opening the parent dashboard.
+
+### Manual install
+
+Copy `custom_components/family_chores/` into your HA `config/custom_components/` folder, restart HA, then add the integration.
+
+## First setup
+
+Children and chores are added after the integration is set up.
+
+1. Make sure each child has a non-admin HA user (**Settings → People → Users → Add user**). The integration never creates HA users.
+2. Open **Family Chores (Parents)** in the HA sidebar as an admin parent.
+3. **Children → Add child**: pick the non-admin HA user (only unlinked non-admin users are listed), type a name, pick a colour and icon, and save.
+4. **Children → Screens**: enter the child's screen entity ids (for Android, `binary_sensor.<device>_interactive`), comma separated, and save. The entity must be an on/off entity that already exists in HA (`binary_sensor`, `switch` or `input_boolean`). Any linked screen on counts, once per child even if two are on at once.
+5. **Chores → Add chore**: choose the child, name, points, repeat (one-off, every day, or chosen weekdays), and optionally icon, note, due date/time, early bonus (needs a due time), hide when late, and active.
+6. **Settings**: choose which admin users are parents, tick the `mobile_app` notify devices that should get alerts, set the rate (minutes per point, default **5**) and the **Approve +N** bonus (default **2**).
+
+### Child devices
+
+1. Sign in to the HA companion app on the child's phone with the child's HA user.
+2. Open **Family Chores** in the app's menu. The page uses the logged-in user and shows only that child's chores, points, screen time and history. There is no child picker.
+3. Optional: pin the HA app or the Family Chores page on the phone so it is easy to find.
+4. An HA user with no linked child sees "No chores linked to this account." A newly linked child with no chores sees "No chores yet."
+
+A child can only submit Done for their own chores and buy screen time with their own points. Parent actions, other children's data, approvals and settings are refused on the server.
+
+## How it works
+
+- **Done**: the chore is snapshotted (name, points, early bonus, due time, day) and waits for a parent. A chore has one waiting Done per day; after approval it is done for that day (one-off chores disappear, daily/weekday chores return on their next day). A rejected chore returns to the child and may be tried again the same day with no limit.
+- **Early bonus**: earned when Done is pressed before the chore's due time, not when it is approved. It needs a due time on the chore.
+- **Parent bonus**: **Approve** pays the chore points; **Approve +N** adds N bonus points (N is the setting); parents can also enter a custom bonus on the parent page or in the approval service/action. Ledger lines are separate: `chore`, `early_bonus`, `parent_bonus`, `screen_time`, `adjustment`.
+- **Points**: balance is the sum of ledger lines and never goes below zero. A minus adjustment takes only what exists. Chore edits only affect future Dones.
+- **Buying screen time**: packs are 10, 20 or 30 minutes. Price = minutes / `minutes_per_point`, rounded up to a whole point (default rate 5: 10 min = 2 pts, 20 min = 4 pts, 30 min = 6 pts). Minutes never expire and go into the child's minute pool.
+- **Screen tracking**: while any linked screen entity is on, HA records the time in whole minutes. Sessions survive closed pages and HA restarts, and a session crossing midnight is split across the two local days. When the pool reaches zero parents are notified once; a screen starting while already at zero also raises one alert. Adding minutes (buy or adjust) re-arms the alert. Time after zero is kept as **over minutes**. HA does not lock or turn off the device.
+- **Notifications**: Done alerts go to every ticked `mobile_app` notify device with actions Approve, Approve +N and Reject. Tapping an old action after another parent already answered shows that it was already approved or rejected and pays nothing extra. Reject from a notification has no reason; a reason can be added on the parent page.
+- **Days and missed**: a day is the local calendar day in HA's timezone, reset at midnight. A one-off chore whose due date passes unapproved counts as missed in reports but stays on the child page marked late unless **Hide when late** is set; it can still be done late. A one-off with no due date is never missed.
+
+## Parent dashboard sections
+
+| Section | What it does |
+|---|---|
+| Waiting | Every pending Done across children: Approve, Approve +N, Reject (optional reason), or a custom bonus amount. |
+| Children | Per child: points, minutes left, used today, over minutes, waiting count. Add child, rename, change colour/icon, edit screens, archive/reactivate. |
+| Today | Per child, today's chores: to do, waiting, approved, late or missed, plus pending Dones from earlier days labelled with their press day. |
+| Chores | Add, edit, turn off/on or archive chores with all fields and validation. |
+| History | Recent points, screen-time credits and screen usage per child, with reasons and notes. |
+| Adjust | Give or take points with a reason; give or remove minutes (clamped to what exists). |
+| Reports | Pick a child and range (this week, last week, this month, two dates): summary, day by day, by chore and full history in range. |
+| Settings | Parent admin users, mobile_app notify devices, minutes per point, approve bonus. |
+
+## Sensors
+
+Each child gets four sensors (device "Family Chores <name>"):
+
+- `sensor.family_chores_<child>_points` — points balance
+- `sensor.family_chores_<child>_pending_chores` — pending Done count
+- `sensor.family_chores_<child>_screen_minutes_left` — minutes left in the pool
+- `sensor.family_chores_<child>_screen_minutes_used_today` — minutes used today
+
+Attributes include `child_id`, `child_name` and `over_minutes`. Sensors update on every change and at midnight.
+
+## Events
+
+- `family_chores_submitted` — `submission_id`, `child_id`, `chore_id`, `points`, `early_earned`, `day`
+- `family_chores_approved` — `submission_id`, `child_id`, `chore_id`, `points`, `bonus_points`
+- `family_chores_rejected` — `submission_id`, `child_id`, `chore_id`, `reason`
+- `family_chores_screen_time_zero` — `child_id`, `name`
+
+## Services
+
+Parent services: `family_chores.approve`, `family_chores.reject`, `family_chores.add_chore`, `family_chores.edit_chore`, `family_chores.adjust_points`, `family_chores.adjust_minutes`.
+
+Child-facing services: `family_chores.submit_done`, `family_chores.buy_minutes`.
+
+Parent services may be called from automations, scripts or Developer Tools (no HA user context). A call from a child HA user is refused. Child-facing services only work for the linked child's own HA user. All services are described in **Developer Tools → Actions**.
+
+## Tests and development
+
+```bash
+pip install -r requirements-dev.txt
+black --check custom_components tests
+isort --check-only custom_components tests
+PYTHONPATH=. pytest tests/ -v --cov=custom_components/family_chores --cov-report=term-missing --cov-fail-under=90
+```
+
+The tests use `pytest-homeassistant-custom-component` (a fake Home Assistant core in-process) with real HA user fixtures, a temp HA store, mock `mobile_app` notify services and freezegun. CI runs the same checks plus HACS validation and hassfest.
+
+## Screenshots
+
+Screenshots of the child page and parent dashboard will be added after live-device testing (Phase 9 in `tasks.md`).
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).
