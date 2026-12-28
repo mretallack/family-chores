@@ -1,0 +1,364 @@
+"""WebSocket API end-to-end and permissions."""
+
+from __future__ import annotations
+
+from custom_components.family_chores import points as pts
+
+
+async def _ws_call(ws, payload):
+    await ws.send_json_auto_id(payload)
+    return await ws.receive_json()
+
+
+async def test_child_page_and_permissions(
+    manager, admin_user, child_user, unlinked_user, child, second_child, ws_client_factory
+):
+    admin_ws = await ws_client_factory(admin_user)
+    child_ws = await ws_client_factory(child_user)
+    unlinked_ws = await ws_client_factory(unlinked_user)
+    resp = await _ws_call(unlinked_ws, {"type": "family_chores/get_child_page"})
+    assert resp["success"] is True
+    assert resp["result"] == {"linked": False}
+
+    # A parent admin is not a child either
+    resp = await _ws_call(admin_ws, {"type": "family_chores/get_child_page"})
+    assert resp["success"] is True
+    assert resp["result"] == {"linked": False}
+
+    chore = await manager.add_chore(child["id"], title="Tidy", points=2)
+    other = await manager.add_chore(second_child["id"], title="Other", points=1)
+
+    resp = await _ws_call(child_ws, {"type": "family_chores/get_child_page"})
+    assert resp["success"] is True
+    page = resp["result"]
+    assert page["linked"] is True
+    assert page["child"]["name"] == "Alex"
+    assert [c["id"] for c in page["chores"]] == [chore["id"]]
+    assert page["chores"][0]["title"] == "Tidy"
+    assert page["points"] == 0
+
+    # Child cannot read parent data
+    resp = await _ws_call(child_ws, {"type": "family_chores/get_parent_data"})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+
+    # Unlinked child cannot submit or buy
+    resp = await _ws_call(
+        unlinked_ws, {"type": "family_chores/submit_done", "chore_id": chore["id"]}
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+    resp = await _ws_call(unlinked_ws, {"type": "family_chores/buy_minutes", "minutes": 10})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+
+    # Parent cannot use child submit either
+    resp = await _ws_call(admin_ws, {"type": "family_chores/submit_done", "chore_id": chore["id"]})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+
+    # Own Done accepted
+    resp = await _ws_call(child_ws, {"type": "family_chores/submit_done", "chore_id": chore["id"]})
+    assert resp["success"] is True
+    sub_id = resp["result"]["submission"]["id"]
+    assert resp["result"]["submission"]["status"] == "pending"
+
+    # Another child's chore is refused
+    resp = await _ws_call(child_ws, {"type": "family_chores/submit_done", "chore_id": other["id"]})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+
+    # Repeat Done while pending refused
+    resp = await _ws_call(child_ws, {"type": "family_chores/submit_done", "chore_id": chore["id"]})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "already_pending"
+
+    # Child cannot approve/reject/edit/read report
+    for payload in (
+        {"type": "family_chores/approve", "submission_id": sub_id},
+        {"type": "family_chores/reject", "submission_id": sub_id},
+        {"type": "family_chores/add_chore", "child_id": child["id"], "title": "X", "points": 1},
+        {"type": "family_chores/update_chore", "chore_id": chore["id"], "title": "X"},
+        {"type": "family_chores/archive_chore", "chore_id": chore["id"]},
+        {"type": "family_chores/add_child", "ha_user_id": unlinked_user.id},
+        {"type": "family_chores/update_child", "child_id": child["id"], "name": "X"},
+        {"type": "family_chores/archive_child", "child_id": child["id"]},
+        {"type": "family_chores/adjust_points", "child_id": child["id"], "delta": 5},
+        {"type": "family_chores/adjust_minutes", "child_id": child["id"], "delta": 5},
+        {"type": "family_chores/update_settings", "approve_bonus": 1},
+        {"type": "family_chores/get_report", "child_id": child["id"]},
+    ):
+        resp = await _ws_call(child_ws, payload)
+        assert resp["success"] is False, payload
+        assert resp["error"]["code"] == "unauthorized", payload
+
+
+async def test_parent_websocket_actions(
+    manager,
+    admin_user,
+    child_user,
+    second_child_user,
+    unlinked_user,
+    child,
+    ws_client_factory,
+    hass,
+):
+    hass.states.async_set("binary_sensor.sam", "off")
+    admin_ws = await ws_client_factory(admin_user)
+
+    resp = await _ws_call(admin_ws, {"type": "family_chores/get_parent_data"})
+    assert resp["success"] is True
+    data = resp["result"]
+    assert len(data["children"]) == 1
+    assert data["children"][0]["name"] == "Alex"
+
+    # Add second child via WS
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/add_child",
+            "ha_user_id": second_child_user.id,
+            "name": "Sam",
+            "colour": "#123456",
+            "icon": "mdi:account-child",
+            "screen_entities": ["binary_sensor.sam"],
+        },
+    )
+    assert resp["success"] is True
+    sam = resp["result"]["child"]
+    assert sam["name"] == "Sam"
+    assert sam["screen_entities"] == ["binary_sensor.sam"]
+
+    # Add child with admin user refused
+    resp = await _ws_call(
+        admin_ws, {"type": "family_chores/add_child", "ha_user_id": admin_user.id}
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "admin_cannot_be_child"
+
+    # Update child
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/update_child",
+            "child_id": sam["id"],
+            "name": "Sammy",
+            "colour": "#654321",
+            "icon": "mdi:star",
+            "screen_entities": [],
+        },
+    )
+    assert resp["success"] is True
+    assert resp["result"]["child"]["name"] == "Sammy"
+    resp = await _ws_call(
+        admin_ws,
+        {"type": "family_chores/update_child", "child_id": sam["id"], "name": ""},
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "name_required"
+
+    # Archive and reactivate child
+    resp = await _ws_call(admin_ws, {"type": "family_chores/archive_child", "child_id": sam["id"]})
+    assert resp["success"] is True
+    assert resp["result"]["child"]["active"] is False
+    resp = await _ws_call(
+        admin_ws,
+        {"type": "family_chores/archive_child", "child_id": sam["id"], "active": True},
+    )
+    assert resp["success"] is True
+    assert resp["result"]["child"]["active"] is True
+
+    # Chores add/update/archive
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/add_chore",
+            "child_id": child["id"],
+            "title": "Tidy",
+            "points": 3,
+            "repeat": "daily",
+            "early_bonus": 2,
+            "due_time": "18:00",
+        },
+    )
+    assert resp["success"] is True
+    chore = resp["result"]["chore"]
+    assert chore["title"] == "Tidy"
+    resp = await _ws_call(
+        admin_ws,
+        {"type": "family_chores/add_chore", "child_id": child["id"], "title": "", "points": 1},
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "title_required"
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/update_chore",
+            "chore_id": chore["id"],
+            "title": "Tidier",
+            "points": 4,
+        },
+    )
+    assert resp["success"] is True
+    assert resp["result"]["chore"]["points"] == 4
+    resp = await _ws_call(
+        admin_ws, {"type": "family_chores/archive_chore", "chore_id": chore["id"]}
+    )
+    assert resp["success"] is True
+    assert resp["result"]["chore"]["archived"] is True
+    resp = await _ws_call(admin_ws, {"type": "family_chores/archive_chore", "chore_id": "missing"})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unknown_chore"
+
+    # Add a fresh chore and submit/approve/reject via WS
+    resp = await _ws_call(
+        admin_ws,
+        {"type": "family_chores/add_chore", "child_id": child["id"], "title": "Bins", "points": 5},
+    )
+    chore2 = resp["result"]["chore"]
+    # Child submits via manager (child WS tested above)
+    sub = await manager.submit_done(child["id"], chore2["id"])
+    resp = await _ws_call(
+        admin_ws, {"type": "family_chores/approve", "submission_id": sub["id"], "bonus_points": 2}
+    )
+    assert resp["success"] is True
+    assert resp["result"]["submission"]["status"] == "approved"
+    assert resp["result"]["submission"]["bonus_points"] == 2
+    assert pts.ledger_balance(manager.data, child["id"]) == 7
+    # Second approval gives already_decided
+    resp = await _ws_call(admin_ws, {"type": "family_chores/approve", "submission_id": sub["id"]})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "already_decided"
+
+    # Reject via WS with reason
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/add_chore",
+            "child_id": child["id"],
+            "title": "Dishes",
+            "points": 2,
+        },
+    )
+    chore3 = resp["result"]["chore"]
+    sub2 = await manager.submit_done(child["id"], chore3["id"])
+    resp = await _ws_call(
+        admin_ws, {"type": "family_chores/reject", "submission_id": sub2["id"], "reason": "not yet"}
+    )
+    assert resp["success"] is True
+    assert resp["result"]["submission"]["reject_reason"] == "not yet"
+    resp = await _ws_call(admin_ws, {"type": "family_chores/reject", "submission_id": sub2["id"]})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "already_decided"
+
+    # Adjust points/minutes
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/adjust_points",
+            "child_id": child["id"],
+            "delta": -100,
+            "reason": "x",
+        },
+    )
+    assert resp["success"] is True
+    assert resp["result"]["actual"] == -7
+    resp = await _ws_call(
+        admin_ws, {"type": "family_chores/adjust_minutes", "child_id": child["id"], "delta": 20}
+    )
+    assert resp["success"] is True
+    assert resp["result"]["actual"] == 20
+
+    # Buy minutes as the child through WS
+    child_ws = await ws_client_factory(child_user)
+    # no points now: buy refused
+    resp = await _ws_call(child_ws, {"type": "family_chores/buy_minutes", "minutes": 10})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "insufficient_points"
+    resp = await _ws_call(child_ws, {"type": "family_chores/buy_minutes", "minutes": 15})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "bad_pack"
+    await manager.adjust_points(child["id"], 2)
+    resp = await _ws_call(child_ws, {"type": "family_chores/buy_minutes", "minutes": 10})
+    assert resp["success"] is True
+    assert resp["result"]["price"] == 2
+    assert pts.minutes_pool(manager.data, child["id"]) == 30
+
+    # Settings
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/update_settings",
+            "parents": [admin_user.id],
+            "notify_devices": [],
+            "minutes_per_point": 3,
+            "approve_bonus": 4,
+        },
+    )
+    assert resp["success"] is True
+    assert resp["result"]["settings"]["minutes_per_point"] == 3
+    assert resp["result"]["settings"]["approve_bonus"] == 4
+    resp = await _ws_call(
+        admin_ws, {"type": "family_chores/update_settings", "minutes_per_point": 0}
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "bad_rate"
+
+    # Reports
+    resp = await _ws_call(admin_ws, {"type": "family_chores/get_report", "child_id": child["id"]})
+    assert resp["success"] is True
+    assert resp["result"]["summary"]["chores_approved"] == 1
+    resp = await _ws_call(
+        admin_ws,
+        {"type": "family_chores/get_report", "child_id": child["id"], "range": "custom"},
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "start_and_end_required"
+
+    # Unknown child/chore/submission error paths
+    resp = await _ws_call(admin_ws, {"type": "family_chores/get_report", "child_id": "nope"})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unknown_child"
+    resp = await _ws_call(admin_ws, {"type": "family_chores/approve", "submission_id": "nope"})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unknown_submission"
+
+
+async def test_live_updates_push_to_child_and_parent(
+    manager, admin_user, child_user, child, ws_client_factory, hass
+):
+    admin_ws = await ws_client_factory(admin_user)
+    child_ws = await ws_client_factory(child_user)
+    chore = await manager.add_chore(child["id"], title="Tidy", points=2)
+    for ws in (admin_ws, child_ws):
+        await ws.send_json_auto_id({"type": "family_chores/subscribe_updates"})
+        resp = await ws.receive_json()
+        assert resp["success"] is True
+
+    sub = await manager.submit_done(child["id"], chore["id"])
+    # Both connections get an update event
+    for ws in (admin_ws, child_ws):
+        msg = await ws.receive_json()
+        assert msg["type"] == "event"
+        assert msg["event"]["event"] == "updated"
+
+    await manager.approve_submission(sub["id"], 0, admin_user.id)
+    for ws in (admin_ws, child_ws):
+        msg = await ws.receive_json()
+        assert msg["type"] == "event"
+
+
+async def test_websocket_requires_loaded(manager, admin_user, child, ws_client_factory, hass):
+    ws = await ws_client_factory(admin_user)
+    hass.data["family_chores"].pop("manager")
+    for payload in (
+        {"type": "family_chores/get_child_page"},
+        {"type": "family_chores/submit_done", "chore_id": "x"},
+        {"type": "family_chores/buy_minutes", "minutes": 10},
+        {"type": "family_chores/get_parent_data"},
+        {"type": "family_chores/add_child", "ha_user_id": "x"},
+        {"type": "family_chores/buy_minutes", "minutes": 10},
+    ):
+        resp = await _ws_call(ws, payload)
+        assert resp["success"] is False
+        assert resp["error"]["code"] == "not_loaded"
