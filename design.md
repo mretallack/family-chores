@@ -84,7 +84,7 @@ Three parts:
 
 2. **Child page** (runs in the HA companion app, child user).
    - One page. Shows: points balance, the chores to do (big Done buttons), what is waiting for a parent, approved history, and a screen-time section.
-   - Screen-time section: minutes available (bought), minutes used, Start/Stop timer, and a **Buy 10 / 20 / 30 min** set of buttons (prices shown in points).
+   - Screen-time section: minutes left, minutes used today, and a **Buy 10 / 20 / 30 min** set of buttons (prices shown in points). No timer buttons: HA counts screen time from the linked device.
    - Updates live (assumes 5–10 s polling or HA subscription; polling is simplest and fine).
 
 3. **Parent side** (inside HA, parent user).
@@ -108,11 +108,10 @@ Child taps Done (child page)
 Child taps "Buy 20 min" (costs N points)
   -> points balance -N; screen_time available +20 min
 
-Child taps "Start screen time"
-  -> timer runs; used minutes recorded when stopped
-
-Child taps "Stop"
-  -> used minutes saved; time ends
+Child uses a linked screen (for example, the phone screen is on)
+  -> HA sees the linked entity is on
+  -> minutes count against the child's screen-time balance
+  -> at zero: parents are notified; extra minutes are recorded as over
 ```
 
 ### 4.1 Where it runs and how it is installed
@@ -153,11 +152,13 @@ So MQTT is only right if this were a hardware/sensor project. Here HA is the cor
 
 | Store | Fields |
 |---|---|
-| `children` | id, name, ha_user_id, colour/icon, active |
+| `children` | id, name, ha_user_id, colour/icon, screen_entities (list of HA entity ids), active |
 | `chores` | id, child_id, title, icon, note, points, early_bonus, repeat (one_off / daily / weekdays), weekdays, due_at, hide_after_due, active, created_at |
 | `submissions` | id, chore_id, child_id, status (pending/approved/rejected), created_at, decided_at, decided_by, early_earned, bonus_points |
 | `ledger` | id, child_id, delta_points, reason (chore / early_bonus / parent_bonus / screen_time / adjustment), ref_id, at |
-| `screen_sessions` | id, child_id, started_at, stopped_at, minutes, points_spent |
+| `screen_credits` | id, child_id, minutes, points_spent, at (from buying screen time) |
+| `screen_usage` | id, child_id, entity_id, started_at, ended_at, minutes, day |
+| `settings` | parents (HA user ids), notify_devices (notify service names), points_per_minute, approve_bonus |
 
 Points balance = sum of ledger deltas. Never allowed below zero.
 
@@ -167,8 +168,9 @@ Points balance = sum of ledger deltas. Never allowed below zero.
 - **Approving:** only a parent HA user (configured list of admin/parent user IDs) can approve, reject or adjust points. The child user cannot.
 - **Rejecting:** no points. The child sees it was not approved; can try again if allowed.
 - **Spending:** the child buys screen time at a fixed rate configured in HA (e.g. 1 point = 5 min), in simple chunks (10/20/30 min) or a single "Buy" with a chosen amount.
-- **Screen time recording:** one running session per child. The child starts the timer when screen time begins and stops it when done (or it stops at zero available minutes). Minutes used = session length. The page shows minutes available and minutes used today.
-- **What happens at zero:** timer stops; the page says time is up. Actually stopping a device is out of scope for now.
+- **Screen time recording:** HA tracks the screen device(s) linked to the child. Minutes count while a linked screen is on. The page shows minutes left and minutes used today. See 6.7.
+- **What happens at zero:** parents get a notification. The child page says time is up. Extra time is recorded as over minutes. Nothing locks or stops the device.
+- **Parent alerts:** chosen on the parent page: which HA users are parents, and which HA app devices get the notifications.
 - **History:** child sees own approved chores and point changes; parent sees all.
 
 Open on screen-time tracking: the timer in the child page is the simplest and needs no extra hardware. Alternative later: let HA sense the child's device/TV state and count screen time automatically.
@@ -322,6 +324,29 @@ Rules:
 - A newly linked child with no chores sees "No chores yet".
 - Parents are added the same way: a list of HA parent users, set at install (default all admins) and editable in Configure.
 
+### 6.7 Screen time tracking and alerts
+
+Decided in the design review.
+
+**What counts.** On the parent page, each child has a **Screens** list: HA entities that count as screen time. For an Android phone, pick the HA app `binary_sensor.<device>_interactive` (screen on). A TV or console entity can be added later.
+
+**Counting.** While any linked screen is on, the integration counts minutes. Each on period is stored. HA's own clock is used, so a closed page or an HA restart does not lose time. The child page shows minutes left and minutes used today.
+
+**Buying.** Points buy minutes at the rate set in settings. Minutes go into the child's minute pool. `Points balance` and `minutes pool` are separate numbers.
+
+**At zero.** Parents get one notification ("Alex has used all screen time"). The child page says "Time is up". Time after zero is shown and recorded as **over** minutes. Nothing locks or turns off. A parent can give more minutes or points.
+
+**Parent settings, on the parent page:**
+
+| Setting | What it does |
+|---|---|
+| Parents | Which HA users are parents: add or remove. |
+| Notify devices | Which HA app devices get alerts (every mobile_app notify device HA knows). Tick or untick. |
+| Rate | Points per minute (or minutes per point). |
+| Approve bonus | The amount on the "Approve +2" button. |
+
+All parents get the alerts on all ticked devices: a Done waiting, and screen time at zero. Each alert goes out once per event.
+
 ## 7. Security and trust
 
 - Each child has an HA user account (non-admin). That account is limited to the family_chores panel and the child API. Deny parent services to it in the integration.
@@ -333,8 +358,8 @@ Rules:
 ## 8. Open questions
 
 1. What is the screen-time rate? e.g. how many points for 10 minutes, or how many minutes per point?
-2. Screen time recording: is the Start/Stop timer in the child page enough, or should HA track the device/TV itself?
-3. At zero screen time, should anything stop automatically, or only show "time is up"?
+2. Which entity or entities count as screen time for each child? (phone interactive sensor, TV, console)
+3. Resolved: at zero, notify parents only. No auto-stop. Over minutes are recorded.
 4. One child now, or plan data for several from day one?
 5. Parent view: is the one parent page in 6.4 enough, or do parents also want a separate HA dashboard made for them?
 6. Can the child page fully hide HA's sidebar/header on the child's HA user? Check during build; if not clean, use the PWA fallback.
@@ -355,3 +380,5 @@ Rules:
 ## 10. Decisions log (from review)
 
 - **2026-12-28 — Screen time is tracked from the device in Home Assistant.** Not a Start/Stop timer on the child page. The parent links the screen device (e.g. the child's Android phone `binary_sensor.<device>_interactive`, or a TV/console entity) to the child. HA counts the minutes. The child page shows minutes left and used, with no timer buttons. Details (what counts, what at zero) below in the review.
+
+- **2026-12-28 — At zero, notify parents only.** No auto-stop. Extra minutes are recorded as over. Parents and notification devices are set on the parent page: parent HA users, and the HA app devices to notify. All devices use the HA app. (Q2)
