@@ -230,6 +230,10 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
   - Count from `binary_sensor.<device>_interactive`: screen off/on, pressing Done counts, lock glance counts, multiple screens once, over minutes, midnight reset.
 - [ ] **T9.6 — Clean up test data**
   - Remove test child/chores if they were only for testing; keep a short note in README/CHANGELOG.
+- [ ] **T9.7 — (Optional) Throwaway real HA instance for full-stack test**
+  - Run a separate HA instance (Docker or venv) on a spare port with its own config dir; link `custom_components/family_chores`; restart.
+  - Create test admin and child users there; run the T9.2–T9.5 checks on that instance before touching live HA.
+  - Why: the pytest harness fakes HA core (Python) only. A real instance also tests the panel UI, admin-only dashboard, real mobile_app notifications and the phone screen sensor.
 
 ## Phase 10 — Later (not v1, per section 8.4 / 9.7)
 
