@@ -277,6 +277,27 @@ Who counts as a parent:
 
 Monitoring from normal HA dashboards (optional): each child has sensors for points, pending count and screen time, plus events when a chore is pressed, approved or rejected. Parents can put those on their own dashboard or automations.
 
+### 6.5 Reporting
+
+Yes: a **Reports** tab on the parent page. Today the design only has the plain History list; this adds real reports built from the same stored records.
+
+Pick a child and a range: this week, last week, this month, or two dates.
+
+| Report | What it shows |
+|---|---|
+| Summary | Points earned, points spent, balance; chores approved; chores missed; screen minutes bought and used |
+| Day by day | One row or small bar per day: chores approved, points, screen minutes |
+| By chore | Each chore: times approved, times missed, points paid |
+| History | Every ledger line and screen session in the range |
+
+Rules:
+
+- Built from stored submissions, ledger and screen sessions. No extra data is saved for reports.
+- **Missed**: a scheduled day ends with no approved submission for that chore. A one-off is missed when its due date passes unapproved. A one-off with no due date is never missed. A rejected chore counts as missed for that day.
+- A parent can also see how much screen time was bought and how much was used, side by side.
+- Parents can add these numbers to their own HA dashboards through normal HA history, since points and minutes are sensors.
+- Later: a weekly summary notification to parents (e.g. Sunday evening) and a simple chart on the Reports tab.
+
 ## 7. Security and trust
 
 - Each child has an HA user account (non-admin). That account is limited to the family_chores panel and the child API. Deny parent services to it in the integration.
@@ -305,4 +326,4 @@ Monitoring from normal HA dashboards (optional): each child has sensors for poin
 4. Parent notification with Approve / Approve +2 / Reject.
 5. Screen time: buy minutes with points, start/stop timer, used minutes recorded.
 6. Child HA user + panel visibility, then test in the HA companion app on a child's device and a parent's phone.
-7. Later: history view, streak bonus, sensor-triggered chores.
+7. Later: reports tab, streak bonus, weekly report notification, sensor-triggered chores.
