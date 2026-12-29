@@ -13,6 +13,7 @@ from custom_components.family_chores.const import (
     PANEL_PARENT_ELEMENT,
     PANEL_PARENT_URL,
     STATIC_URL_PATH,
+    VERSION,
 )
 
 
@@ -36,7 +37,9 @@ async def test_panels_registered_for_all_users(manager, hass):
     assert child.config["mode"] == "child"
     assert parent.config["mode"] == "parent"
     for panel in (child, parent):
-        assert panel.config["_panel_custom"]["module_url"] == f"{STATIC_URL_PATH}/panel.js"
+        assert (
+            panel.config["_panel_custom"]["module_url"] == f"{STATIC_URL_PATH}/panel.js?v={VERSION}"
+        )
         assert panel.config["_panel_custom"]["embed_iframe"] is False
 
 

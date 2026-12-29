@@ -18,6 +18,7 @@ from .const import (
     PANEL_PARENT_ELEMENT,
     PANEL_PARENT_URL,
     STATIC_URL_PATH,
+    VERSION,
 )
 from .manager import FamilyChoresManager
 from .services import async_register_services, async_unregister_services
@@ -48,7 +49,7 @@ async def _async_register_panels(hass: HomeAssistant) -> None:
             webcomponent_name=PANEL_CHILD_ELEMENT,
             sidebar_title="Family Chores",
             sidebar_icon="mdi:checkbox-marked-circle-outline",
-            module_url=f"{STATIC_URL_PATH}/panel.js",
+            module_url=f"{STATIC_URL_PATH}/panel.js?v={VERSION}",
             config={"mode": "child"},
             embed_iframe=False,
             require_admin=False,
@@ -59,7 +60,7 @@ async def _async_register_panels(hass: HomeAssistant) -> None:
             webcomponent_name=PANEL_PARENT_ELEMENT,
             sidebar_title="Family Chores (Parents)",
             sidebar_icon="mdi:account-group",
-            module_url=f"{STATIC_URL_PATH}/panel.js",
+            module_url=f"{STATIC_URL_PATH}/panel.js?v={VERSION}",
             config={"mode": "parent"},
             embed_iframe=False,
             require_admin=False,

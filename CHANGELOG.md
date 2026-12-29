@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (2026-12-29)
+
+- Added the version to the panel script URL (`panel.js?v=0.2.1`) so Home Assistant and the browser load the new page script after each update instead of a cached old copy.
+- Version bumped to 0.2.1.
+
 ## 0.2.0 (2026-12-29)
 
 Feedback round 1 from live use.
