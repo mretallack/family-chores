@@ -145,7 +145,8 @@ async def test_restart_resumes_open_session(hass, entry, admin_user, child_user)
     assert manager2.data["screen_sessions"][child["id"]]["started_at"] == started
 
 
-async def test_midnight_split_and_delete_entity_while_on(manager, child, hass):
+async def test_midnight_split_and_delete_entity_while_on(manager, child, hass, freezer):
+    freezer.move_to("2026-12-29 00:30:00+00:00")
     await manager.update_settings(notify_devices=[])
     entity = "binary_sensor.phone_interactive"
     hass.states.async_set(entity, "off")
