@@ -1,6 +1,6 @@
 # Family Chores — Task List
 
-Source: [`design.md`](./design.md) v0.3. Every task comes from the design; section refs show where.
+Source: [`design.md`](./design.md) v0.6. Every task comes from the design; section refs show where.
 Repo: `/home/mark/git/family-chores`, branch `main`, remote `origin` https://github.com/mretallack/family-chores.git.
 
 Legend: `[ ]` todo, `[x]` done.
@@ -216,10 +216,10 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 
 ## Phase 9 — Live testing on HA and phones (section 9 step 6)
 
-- [ ] **T9.1 — Install on live HA**
+- [x] **T9.1 — Install on live HA (done 2026-12-28)**
   - Install via HACS custom repository (needs the T8.3 release) on HA 2026.12.3; add integration; pick parent admin users; create a test child user (non-admin) and link.
-- [ ] **T9.2 — Parent dashboard on parent phone**
-  - Admin sees dashboard; child user does not see it and its URL refuses.
+- [ ] **T9.2 — Parent dashboard on parent phone** *(in live use; non-admin parent and template chores covered by Phase 11)*
+  - Parent user sees dashboard; a non-parent sees "Parents only" and gets no data.
   - Add child, add chores (each repeat type), approve, reject with reason, adjust, edit settings.
 - [ ] **T9.3 — Child page on child Android phone (HA app)**
   - Done flow, pending state, retry after reject, buy minutes, balance/pool updates, "No chores linked" check.
@@ -233,7 +233,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T9.7 — (Optional) Throwaway real HA instance for full-stack test**
   - Run a separate HA instance (Docker or venv) on a spare port with its own config dir; link `custom_components/family_chores`; restart.
   - Create test admin and child users there; run the T9.2–T9.5 checks on that instance before touching live HA.
-  - Why: the pytest harness fakes HA core (Python) only. A real instance also tests the panel UI, admin-only dashboard, real mobile_app notifications and the phone screen sensor.
+  - Why: the pytest harness fakes HA core (Python) only. A real instance also tests the panel UI, parent-only dashboard, real mobile_app notifications and the phone screen sensor.
 
 ## Phase 10 — Later (not v1, per section 8.4 / 9.7)
 
@@ -244,6 +244,49 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 - [ ] **T10.5 — Pocket money** (explicitly not now unless asked later).
 - [ ] **T10.6 — Auto-stop / locking the screen at zero** (explicitly not now; parents are only notified).
 - [ ] **T10.7 — Out of scope for v1:** photo proof, shared chores for two children, supervisor tasks, and the rest of the original add-on's features (recipes, calendar, lessons, shopping list).
+
+## Phase 11 — Feedback round 1 (v0.2.0, 2026-12-29)
+
+Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 6.1, 6.2, 6.4, 6.5, 6.6, 7, 10 (Q19–Q22).
+
+- [ ] **T11.1 — Fix the time-based screen test**
+  - CI nightly run 52455890374 failed `tests/test_screen.py::test_midnight_split_and_delete_entity_while_on` (got 354, expected 60). Cause: removing the entity closes the session at the real clock; after 00:30 the extra time is recorded.
+  - Freeze the clock with `freezer.move_to("2026-12-29 00:30:00+00:00")` in that test. Check no other test depends on the real clock around midnight.
+  - Run the full suite and confirm the scheduled CI run goes green.
+
+- [x] **T11.2 — Design v0.6 (done 2026-12-29)**
+  - Template (ad hoc) chores, one waiting Done at a time, non-admin parents, page Home/Back header.
+  - Updated sections 3, 4, 5, 6.1, 6.2, 6.4, 6.5, 6.6, 7, 10 and decisions Q19–Q22.
+
+- [ ] **T11.3 — Template chores (Q19, Q20)**
+  - Add repeat type `template` (one_off / daily / weekdays / template).
+  - Always shown; no schedule, no due date, no end date. Reject/ignore due_date, due_time, early_bonus and hide_after_due for a template.
+  - One Done waiting at a time. After approve or reject the child can press again the same day, no limit. Each approved Done pays points.
+  - Never late, never missed. Reports skip templates in missed; count their approvals and points.
+  - Child page: template card with **"I have done this"** button; waiting/approved/rejected states as usual.
+  - Parent page: repeat option in add/edit chore; Today shows template waiting and approved count.
+  - Tests: manager rules, schedule/status, reports, services, API, panel JS.
+
+- [ ] **T11.4 — Non-admin parents (Q21)**
+  - Parent list can hold any HA user who is not a linked child. A user cannot be both parent and linked child.
+  - Config flow and options flow parent picker lists all non-system users, admins ticked by default for a new config.
+  - Parent checks on the server use the stored parent list, not the HA admin flag. Child server checks stay as they are.
+  - Parent panel registered with `require_admin=False`. Parent data WS/API calls refuse non-parents. Panel shows "Parents only" for a non-parent.
+  - README note: the sidebar item is visible to all logged-in users; the server guards the data.
+  - Tests: config/options flow, manager parent checks, API/WS refusal for non-parent and linked child, panel render.
+
+- [ ] **T11.5 — Page header with Home and Back (Q22)**
+  - Both child and parent pages get a top bar: title, **Home** button to `/`, **Back** button calling `history.back()`. Swipe-back still works.
+  - CSS for mobile. Tests for header markup and actions.
+
+- [ ] **T11.6 — Docs and version 0.2.0**
+  - README: template chores, non-admin parents, sidebar visibility, Home/Back header.
+  - CHANGELOG: 0.2.0 entry. Bump `manifest.json` version to 0.2.0.
+  - Update design status/tasks if anything changes during the build.
+
+- [ ] **T11.7 — Live test and release v0.2.0**
+  - Install on live HA; test template chore from child and parent pages ("I have done this", retry after decision), a non-admin parent account, Home/Back on both pages, and the midnight screen check.
+  - Push, CI green (black, isort, pytest with coverage, HACS, hassfest), tag and publish release v0.2.0.
 
 ## Done definition
 

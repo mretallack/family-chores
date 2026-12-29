@@ -1,6 +1,6 @@
 # Family Chores — Design
 
-Status: draft v0.5 — 2026-12-28 (data model aligned with the built integration)
+Status: draft v0.6 — 2026-12-29 (feedback round 1: template chores, non-admin parents, page header)
 Repo: `/home/mark/git/family-chores` (branch `main`; remote `origin` is https://github.com/mretallack/family-chores.git, pushed 2026-12-28)
 
 Install target: Home Assistant at home over HTTPS. HA reports version 2026.12.3, timezone `Europe/London`, `config_dir` `/config`.
@@ -51,8 +51,9 @@ The children's Android devices already have the Home Assistant companion app. So
 - **One child page for all children.** One panel, one web page, one set of code. No per-child copies.
 - The page asks HA who is logged in. HA user → child → that child's data. No name picker or child switch.
 - Each child has a **non-admin HA user**. A child with no linked child record sees nothing on the child page beyond a short "no chores linked" note.
-- **The parent side is a separate HA dashboard**, not part of the child panel. It is marked admin-only in HA, so a child user does not see it in the sidebar and cannot open it. See 6.4.
+- **The parent side is a separate HA dashboard**, not part of the child panel. It is for parent HA users (admin or not). The server checks the parent list; a non-parent who opens it sees a short "Parents only" note. See 6.4.
 - **No kiosk or hidden HA menus.** Other HA pages stay as they are: they hold lights, automations and similar. The chores are guarded on the server (section 7): a child cannot approve, reject, adjust, edit chores, or see another child's data.
+- **Page header:** both pages (child and parent) have a top bar with the page title, a **Home** button that goes to `/`, and a **Back** button (`history.back()`). Swipe-back still works.
 - Screen-pinning the HA app on the phone is optional, to help the child stay on the page.
 - A PWA or a small sideloaded Android app was considered as a fallback if the panel approach does not suit. Neither is needed now.
 
@@ -61,23 +62,23 @@ The children's Android devices already have the Home Assistant companion app. So
 Three parts.
 
 1. **HA custom integration `family_chores`** — the core.
-   - Config flow: pick the parent HA users. Children and chores are added afterwards on the parent page.
+   - Config flow: pick the parent HA users. Any HA user who is not a linked child can be a parent; admins are ticked by default. Children and chores are added afterwards on the parent page.
    - Storage: HA `Store` in `.storage/family_chores` (JSON, local to HA, backed up with HA).
    - Entities: sensors per child for points balance, pending count, screen-time minutes left, screen-time minutes used today.
    - Services: parent services `approve`, `reject`, `add_chore`, `edit_chore`, `adjust_points`, `adjust_minutes`; child-facing services `submit_done`, `buy_minutes`.
    - Child API: HA WebSocket commands, authenticated as the HA user. The integration checks the child user may only act for their own child.
    - Child panel: one custom panel registered by the integration, showing the child page for the logged-in child user. A user with no linked child sees a short "no chores linked" note.
-   - Parent dashboard: a separate HA dashboard registered by the integration, admin-only through HA's own dashboard access control. See 6.4.
+   - Parent dashboard: a separate HA dashboard registered by the integration, open to parent HA users only (checked on the server by the parent list). See 6.4.
    - Events for automations: `family_chores_submitted`, `family_chores_approved`, `family_chores_rejected`, `family_chores_screen_time_zero`.
    - Live updates: open pages subscribe over HA WebSocket; every change is pushed to the child page and parent dashboard. Refresh on focus is a fallback.
 
 2. **Child page** (child panel, child user).
    - Points balance.
-   - Chores to do with big **Done** buttons. Due time and early bonus shown where set.
+   - Chores to do with big **Done** buttons. Template chores show an **"I have done this"** button. Due time and early bonus shown where set.
    - What is waiting for a parent, approved history, and reject reasons.
    - Screen-time section: minutes left, minutes used today, and **Buy 10 / 20 / 30 min** buttons with their point price. No timer buttons: HA counts from the linked device.
 
-3. **Parent side** (separate admin-only HA dashboard, parent user).
+3. **Parent side** (separate HA dashboard, parent user).
    - **Parent dashboard** with sections in 6.4: Waiting, Children, Today, Chores, History, Adjust, Reports, Settings (6.7).
    - **Parent notifications** on ticked HA app devices for a new Done and for screen time at zero. Done notifications carry **Approve**, **Approve +2**, **Reject**.
    - **Parent settings on the parent page**: which HA users are parents, which HA app devices get alerts, the points-to-minutes rate, and the approve-bonus amount.
@@ -86,13 +87,14 @@ Three parts.
 Flow:
 
 ```
-Child taps Done
-  -> server checks: own chore, scheduled today, no Done waiting for it today
+Child taps Done (or "I have done this" for a template chore)
+  -> server checks: own chore, scheduled today or template, no Done already waiting for it
   -> snapshot name, points, early bonus; mark pending
   -> parents notified: Approve / Approve +2 / Reject
   -> parent taps Approve
   -> ledger: +points (+ early bonus if pressed before due + parent bonus)
   -> child page shows Approved and the new balance
+  -> template chore stays on the page; child can tap it again
 
 Parent taps Reject
   -> chore goes back to the child's list; child may press Done again the same day
@@ -124,7 +126,7 @@ Repo shape for that:
 | Data | HA storage, `.storage/family_chores` (backed up with HA) |
 | Entities | Normal HA sensors and services, made by the integration |
 | Child page | One HA custom panel for children, served by HA's own frontend |
-| Parent page | Separate HA dashboard, admin-only, served by HA's own frontend |
+| Parent page | Separate HA dashboard, parent users only, served by HA's own frontend |
 | Parent alerts | HA `mobile_app` notifications |
 
 Install, once:
@@ -133,7 +135,7 @@ Install, once:
 2. In Home Assistant, open **Marketplace / HACS → Add custom repository**, paste the repo URL, choose category **Integration**.
 3. Install **Family Chores**.
 4. Restart Home Assistant.
-5. **Settings → Devices & services → Add integration → Family Chores.** Pick the parent HA users.
+5. **Settings → Devices & services → Add integration → Family Chores.** Pick the parent HA users. Any HA user (admin or not) can be picked; admins are ticked by default.
 
 Then add children, chores, screens and notification devices on the parent page.
 
@@ -157,7 +159,7 @@ Here HA is the core, so one custom integration is simpler and uses HA users, not
 | Store | Fields |
 |---|---|
 | `children` | id, name, ha_user_id, colour, icon, screen_entities (list of HA entity ids), active, created_at, zero_alert_armed |
-| `chores` | id, child_id, title, icon, note, points, early_bonus, repeat (one_off / daily / weekdays), weekdays, due_date, due_time, hide_after_due, active, archived, created_at |
+| `chores` | id, child_id, title, icon, note, points, early_bonus, repeat (one_off / daily / weekdays / template), weekdays, due_date, due_time, hide_after_due, active, archived, created_at |
 | `submissions` | id, chore_id, child_id, status (pending/approved/rejected), created_at (pressed time), decided_at, decided_by, early_earned, bonus_points, reject_reason, snapshot (title, points, early_bonus, due_at, day, icon, note) |
 | `ledger` | id, child_id, delta_points, reason (chore / early_bonus / parent_bonus / screen_time / adjustment), ref_id, at, note |
 | `screen_credits` | id, child_id, minutes, points_spent, at, note |
@@ -174,7 +176,7 @@ Here HA is the core, so one custom integration is simpler and uses HA users, not
 - **Earning:** an approved chore credits its points once. Pending or rejected gives nothing.
 - **Approving:** only a parent HA user can approve, reject, adjust points or minutes, or edit chores. A child user is refused.
 - **Rejecting:** no points. The chore returns to the child's list with an optional short reason.
-- **Day:** a day is the calendar day in HA's local timezone, reset at midnight. A Done belongs to the day it was pressed; approval later still counts it to that day. Daily chores come back at midnight. Early bonus, "used today", reports and missed all use this day.
+- **Day:** a day is the calendar day in HA's local timezone, reset at midnight. A Done belongs to the day it was pressed; approval later still counts it to that day. Daily chores come back at midnight. Template chores never go away. Early bonus, "used today", reports and missed all use this day.
 - **History:** the child sees their own approved chores, point changes and screen time; parents see all children.
 
 ### 6.1 Several children, kept apart
@@ -186,7 +188,7 @@ The child's identity comes from the HA login on that device. It never comes from
 - The child page lists only chores where `chore.child_id` is the logged-in child.
 - The server checks on every call: Done, buy, etc. A request naming another child's chore or submission is refused, even if the page is edited by hand.
 - No child can see another child's balance, history, screen time or chores.
-- Parents use parent HA users. They see all children and can act for all.
+- Parents use parent HA users (admin or non-admin). They see all children and can act for all. Each child user is separate from the parent list: a user cannot be both a parent and a linked child.
 
 | Action | Child (own) | Other child | Parent |
 |---|---|---|---|
@@ -206,7 +208,7 @@ Every chore belongs to one child. Each chore has:
 |---|---|---|
 | Name | Yes | What the child sees, e.g. "Tidy room". |
 | Points | Yes | Reward for one approval. |
-| Repeat | Yes | One-off, every day, or chosen weekdays. |
+| Repeat | Yes | One-off, every day, chosen weekdays, or template (any time). |
 | Icon or picture | No | A picture the child knows. |
 | Short note | No | One line of how-to, e.g. "toys in the box". |
 | Due date and time | No | Deadline. After it the chore shows "late". |
@@ -219,17 +221,19 @@ Repeat choices:
 - **One-off** — shows until done and approved. Optional due date.
 - **Every day** — shows each day, once a day. Comes back at midnight.
 - **Chosen weekdays** — shows only on those days (e.g. Mon and Thu). Pick one day for weekly.
+- **Template (ad hoc)** — always shown. No schedule, no due date, no end date. For things like "Take the dog out". Can be done many times in one day. Each Done is a normal Done and each approval pays points. A template chore is never late and never missed. Due time, early bonus and hide when late do not apply to a template chore.
 
 Rules:
 
 - A chore does not cost points; it **gives** points.
-- A child can have one Done waiting per chore per day. While it waits, they cannot press Done for it again that day.
+- A child can have one Done waiting per chore at a time. For daily, weekday and one-off chores that means one per day. For a template chore they cannot press Done again until the waiting Done is approved or rejected; after that they can press it again the same day, with no limit.
 - A rejected chore goes back to the child's list. The child can try again the same day, with no limit. Each new Done notifies parents again.
 - **Snapshot on Done:** a waiting Done keeps the name, points and early bonus it had when pressed. Later edits apply to future Dones.
 - Turning a chore off stops new Dones; waiting ones stay and can still be answered.
 - Chores are archived, never hard-deleted. Old history stays.
 - A due time never approves or rejects by itself. It only marks the chore late. "Hide when late" takes it off the page.
 - A one-off chore whose due date passes unapproved is **missed** in reports, but stays on the child page marked late unless "Hide when late" is set. It can still be done late.
+- A template chore is never missed. Every approved template Done counts in reports and pays its points. On the child page its button reads **"I have done this"**.
 - A Done stays waiting until a parent answers. No expiry, no reminder in v1.
 - Parent can edit points, repeat, due time or active flag at any time; past approvals keep what they were paid.
 
@@ -255,7 +259,9 @@ Rules:
 
 ### 6.4 Parent view
 
-A **separate HA dashboard**, its own item called "Family Chores (Parents)". It is registered by the integration and set to **admin-only** in HA's dashboard access control, so child users cannot see it in the sidebar or open it. The server still checks every parent action is from a parent HA user (section 7). Parents open it in the HA app or a browser, the same as any HA dashboard. Because HA's admin-only switch works per user type, the parent users need to be HA administrators; children stay non-admin.
+A **separate HA dashboard**, its own item called "Family Chores (Parents)". It is registered by the integration for parent HA users (admin or non-admin). HA has no per-user sidebar setting for custom panels, so the sidebar item is visible to every logged-in user; the page asks the server if the user is a parent. A non-parent sees a short "Parents only" note and no data. The server still checks every parent action is from a parent HA user (section 7). Parents open it in the HA app or a browser, the same as any HA dashboard.
+
+Both the parent page and the child page have a top bar with the page title, a **Home** button (goes to `/`) and a **Back** button (`history.back()`).
 
 | Section | What a parent sees and does |
 |---|---|
@@ -272,14 +278,15 @@ Adding a chore, in the parent view:
 
 1. Open **Add chore**.
 2. Pick the child, type the name, pick points.
-3. Pick repeat: one-off, every day, or chosen weekdays.
+3. Pick repeat: one-off, every day, chosen weekdays, or template (ad hoc, any time).
 4. Optional: picture, note, due time, early bonus, hide when late.
 5. Save. It shows on that child's page straight away.
 
 Who counts as a parent:
 
-- The integration stores a list of parent HA users. Set it at install: pick users, or default to all administrators. The list is editable on the parent page (Settings).
-- Parent checks happen on the server for every parent action. A child user gets "no".
+- The integration stores a list of parent HA users. Any HA user can be a parent, admin or non-admin. Set it at install: pick users, with all administrators ticked by default. The list is editable on the parent page (Settings).
+- A user in the parent list cannot be linked as a child, and a linked child cannot be added as a parent.
+- Parent checks happen on the server for every parent action and for parent page data. A non-parent user gets "no". A child user gets "no".
 - No extra PIN. The HA login protects the parent view. A PIN can be added later if wanted.
 
 Monitoring from normal HA dashboards (optional): each child has sensors for points, pending count and screen time, plus events when a Done is pressed, approved or rejected. Parents can add these to their own dashboards or automations.
@@ -298,7 +305,7 @@ A **Reports** tab on the parent page. Pick a child and a range: this week, last 
 Rules:
 
 - Built from stored submissions, ledger and screen usage. No extra data is saved for reports.
-- **Missed**: a scheduled day ends with no approved submission for that chore. A one-off is missed when its due date passes unapproved. A one-off with no due date is never missed. A rejected chore with no later approval counts as missed for that day.
+- **Missed**: a scheduled day ends with no approved submission for that chore. A one-off is missed when its due date passes unapproved. A one-off with no due date is never missed. A rejected chore with no later approval counts as missed for that day. A template chore is never missed. Its approvals and points count in the summary and by-chore report.
 - Parents can also add these numbers to their own HA dashboards through normal HA history, since points and minutes are sensors.
 - Later: a weekly summary notification to parents (e.g. Sunday evening) and a simple chart.
 
@@ -310,7 +317,7 @@ To add a child:
 
 1. Make sure the child has an HA user, set to non-admin. (The kids already have these.) If not: **Settings → People → Users → Add user**.
 2. On the Family Chores parent page, open **Children → Add child**.
-3. Pick the HA user from the list. Only non-admin users with no child linked yet are shown.
+3. Pick the HA user from the list. Only users who are not parents and have no child linked yet are shown.
 4. Type the child's name (default the user's name). Pick a colour and icon.
 5. Save.
 6. Add chores for the child on the **Chores** tab.
@@ -319,7 +326,7 @@ To add a child:
 Rules:
 
 - One HA user links to one child. One-to-one.
-- Admin users cannot be linked as children.
+- A parent user cannot be linked as a child. A linked child cannot be added as a parent.
 - The same form is also in **Settings → Devices & services → Family Chores → Configure**, in case a parent is not using the parent page.
 - A user with no link sees neither the child page nor the parent dashboard.
 - **Archive child**: hides them and stops their list. Old history stays. Their HA user is not touched. A parent can link them again later.
@@ -349,8 +356,8 @@ All parents get the alerts on all ticked devices. Each alert goes out once per e
 ## 7. Security and trust
 
 - Each child has an HA user account (non-admin). The integration checks on the server that a child can only see and act for their own child.
-- Parent actions require a parent HA user. A child user gets "no". Service calls from automations have no HA user; those are allowed, so an automation can approve or adjust, while a child user is still refused.
-- The parent dashboard is admin-only in HA's dashboard access control, so a child user cannot see it in the sidebar or open its URL. That is a second layer; the server check above still decides every parent action.
+- Parent actions and parent page data require a user in the parent list. A linked child or any other non-parent user gets "no". Parents can be admin or non-admin HA users. Service calls from automations have no HA user; those are allowed, so an automation can approve or adjust, while a child user is still refused.
+- The parent dashboard is not hidden by HA admin rights. HA has no per-user sidebar setting for custom panels, so any logged-in user sees the sidebar item. Opening it as a non-parent shows only a "Parents only" note; the server refuses every data call. The server check decides every parent action.
 - Nothing runs outside Home Assistant. No external service, no cloud storage.
 - The boundary is parental approval, not perfect proof: a child could press Done without doing the chore. That is why parents approve.
 - Chores security does not rely on hiding HA menus. A child may see other HA pages (lights, automations), but cannot approve, reject, adjust points, edit chores or see another child's data.
@@ -359,13 +366,13 @@ All parents get the alerts on all ticked devices. Each alert goes out once per e
 
 1. ~~How do we put files into HA's config folder?~~ Decided: from GitHub via Marketplace / HACS custom repository. Repo is now `mretallack/family-chores` on GitHub, with `main` pushed.
 2. ~~What default rate should we ship?~~ Decided: **1 point = 5 minutes**. Still editable on the parent page.
-3. ~~Should parents get a separate HA dashboard?~~ Decided: yes, a **separate admin-only HA dashboard** (see 6.4).
+3. ~~Should parents get a separate HA dashboard?~~ Decided: yes, a **separate HA dashboard** for parent users, checked by the parent list (see 6.4). Later changed by Q21: parents need not be HA admins.
 4. Later wants, not decided: pocket money, streak bonus, weekly report alert, chores from HA sensors, auto-stop at zero.
 
 ## 9. Build plan
 
 1. Custom integration skeleton + config flow for parent users + storage + sensors.
-2. Parent dashboard (separate, admin-only): add a child (link HA user), add and edit chores, waiting list with Approve / Approve +2 / Reject, adjust points/minutes, settings.
+2. Parent dashboard (separate, parent-list guarded): add a child (link HA user), add and edit chores, waiting list with Approve / Approve +2 / Reject, adjust points/minutes, settings.
 3. Child panel: own chores, Done button, points, history, Buy screen time.
 4. Parent notifications: Done alerts with buttons; screen-time-zero alert.
 5. Screen time tracking from linked entities: count on periods, pool, over minutes, zero alert.
@@ -386,9 +393,13 @@ All parents get the alerts on all ticked devices. Each alert goes out once per e
 - **Q10 — Count all phone screen-on time.** Pressing Done, checking points and lock-screen glances count too.
 - **Q11 — Deploy from GitHub via Marketplace / HACS custom repository.** Not from this PC. Repo needs `custom_components/family_chores/`, `hacs.json`, versioned releases, README and MIT licence when published.
 - **Q12 — Default rate: 1 point = 5 minutes.** Set on the parent page; editable at any time. Buy 10 / 20 / 30 min = 2 / 4 / 6 points at the default.
-- **Q13 — Parent side is a separate HA dashboard.** Its own dashboard, admin-only in HA, so only admin users see and open it. One child panel for the children. Server-side parent checks still apply.
+- **Q13 — Parent side is a separate HA dashboard.** Its own dashboard, admin-only in HA, so only admin users see and open it. One child panel for the children. Server-side parent checks still apply. (Changed by Q21: open to any parent user, checked by the parent list.)
 - **Q14 — Buy prices round up.** When minutes per point does not divide the 10/20/30 packs evenly, round the point price up to the next whole point.
 - **Q15 — Automation calls to parent services are allowed.** A service call with no HA user (automation, script, Developer Tools) is allowed. A call from a child HA user is refused.
 - **Q16 — Rate setting is named `minutes_per_point`.** Stores 5 at the default (1 point = 5 minutes). Replaces the misleading `points_per_minute`.
 - **Q17 — Missed one-off stays on the child page marked late.** Missed counts in reports; "Hide when late" can still hide it. It can be done late.
 - **Q18 — Live page updates are pushed.** Child panel and parent dashboard subscribe over HA WebSocket and re-render on change. Refresh on focus is a fallback; no polling timer.
+- **Q19 — Template (ad hoc) chores.** A fourth repeat type `template`: always shown, no schedule, no due date, no end date. For things like "Take the dog out". Can be done many times a day; each approval pays points. Never late, never missed. Due time, early bonus and hide when late do not apply. Child page button reads "I have done this".
+- **Q20 — One waiting Done at a time for a template chore.** The child cannot press it again until the waiting Done is approved or rejected. After an answer they can press again the same day, with no limit.
+- **Q21 — Non-admin HA users can be parents.** The parent list can hold any HA user who is not a linked child. Admins are ticked by default at install. A user cannot be both a parent and a linked child. The parent page is no longer HA admin-only; the server checks the parent list and a non-parent sees "Parents only". The sidebar item is visible to all users (HA has no per-user sidebar hide for custom panels).
+- **Q22 — Page header with Home and Back.** Both the child and parent pages have a top bar with title, a Home button going to `/`, and a Back button calling `history.back()`. Swipe-back still works.
