@@ -249,7 +249,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 
 Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 6.1, 6.2, 6.4, 6.5, 6.6, 7, 10 (Q19–Q22).
 
-- [x] **T11.1 — Fix the time-based screen test** *(fixed; full suite green locally, scheduled CI to confirm)*
+- [x] **T11.1 — Fix the time-based screen test** *(fixed; CI validate, HACS and hassfest green on run 52472479178)*
   - CI nightly run 52455890374 failed `tests/test_screen.py::test_midnight_split_and_delete_entity_while_on` (got 354, expected 60). Cause: removing the entity closes the session at the real clock; after 00:30 the extra time is recorded.
   - Freeze the clock with `freezer.move_to("2026-12-29 00:30:00+00:00")` in that test. Check no other test depends on the real clock around midnight.
   - Run the full suite and confirm the scheduled CI run goes green.
