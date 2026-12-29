@@ -286,7 +286,7 @@ Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 
   - CHANGELOG: 0.2.0 entry. Bump `manifest.json` version to 0.2.0.
   - Update design status/tasks if anything changes during the build.
 
-- [ ] **T11.7 — Live test and release v0.2.0** *(v0.2.0 tagged and released 2026-12-29; live test pending)*
+- [ ] **T11.7 — Live test and release v0.2.0** *(v0.2.0 tagged and released 2026-12-29; live test pending. v0.2.1 released 2026-12-29 with a version query on the panel script URL to bust the browser cache)*
   - Install on live HA; test template chore from child and parent pages ("I have done this", retry after decision), a non-admin parent account, Home/Back on both pages, and the midnight screen check.
   - Push, CI green (black, isort, pytest with coverage, HACS, hassfest), tag and publish release v0.2.0.
 
