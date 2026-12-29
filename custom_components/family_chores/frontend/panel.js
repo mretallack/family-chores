@@ -36,6 +36,10 @@ const STYLES = `
   table { width: 100%; border-collapse: collapse; font-size: .9rem; }
   th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--divider-color, #e3e7ec); }
   .error { color: #c92a2a; margin: 8px 0; }
+  .topbar { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+  .topbar h1 { flex: 1; margin: 0; font-size: 1.25rem; }
+  .topbar button { padding: 10px 14px; }
+  .hidden { display: none !important; }
 `;
 
 function esc(value) {
@@ -73,6 +77,7 @@ class FamilyChoresBase extends HTMLElement {
     this._editingChore = null;
     this._childPage = null;
     this._parentPage = null;
+    this._parentOnly = false;
     this._onFocus = () => {
       if (this._hass) this._load();
     };
@@ -124,8 +129,16 @@ class FamilyChoresBase extends HTMLElement {
         this._parentPage = await this._hass.callWS({ type: "family_chores/get_parent_data" });
       }
       this._error = "";
+      this._parentOnly = false;
       this._render();
     } catch (err) {
+      if (this.mode === "parent" && err?.code === "unauthorized") {
+        this._parentOnly = true;
+        this._parentPage = null;
+        this._error = "";
+        this._render();
+        return;
+      }
       this._error = err?.message || String(err);
       this._render();
     }
@@ -162,7 +175,14 @@ class FamilyChoresBase extends HTMLElement {
     const target = ev.currentTarget;
     const action = target.dataset.action;
     const id = target.dataset.id;
-    if (action === "done") {
+    if (action === "home") {
+      window.location.href = "/";
+      return;
+    } else if (action === "back") {
+      if (window.history.length > 1) window.history.back();
+      else window.location.href = "/";
+      return;
+    } else if (action === "done") {
       await this._call({ type: "family_chores/submit_done", chore_id: id });
     } else if (action === "buy") {
       await this._call({ type: "family_chores/buy_minutes", minutes: Number(target.dataset.minutes) });
@@ -210,6 +230,14 @@ class FamilyChoresBase extends HTMLElement {
     if (action === "child") {
       this._selectedChild = el.value;
       this._render();
+    } else if (action === "repeat") {
+      const template = el.value === "template";
+      const form = el.closest("form");
+      if (form) {
+        form.querySelectorAll("[data-scheduled-only]").forEach((node) => {
+          node.classList.toggle("hidden", template);
+        });
+      }
     }
   }
 
@@ -294,16 +322,20 @@ class FamilyChoresBase extends HTMLElement {
     return this._error ? `<div class="banner up">${esc(this._error)}</div>` : "";
   }
 
+  _topbar(title) {
+    return `<div class="topbar"><button class="secondary" data-action="back">Back</button><h1>${esc(title)}</h1><button class="secondary" data-action="home">Home</button></div>`;
+  }
+
   // ------------------------------------------------------------------ child
 
   _renderChild() {
     const page = this._childPage;
     if (!page) {
-      this.shadowRoot.querySelector(".wrap").innerHTML = `<div class="card">Loading…${this._errorHtml()}</div>`;
+      this.shadowRoot.querySelector(".wrap").innerHTML = `${this._topbar("Family Chores")}<div class="card">Loading…${this._errorHtml()}</div>`;
       return;
     }
     if (!page.linked) {
-      this.shadowRoot.querySelector(".wrap").innerHTML = `<h1>Family Chores</h1><div class="card">No chores linked to this account.</div>`;
+      this.shadowRoot.querySelector(".wrap").innerHTML = `${this._topbar("Family Chores")}<div class="card">No chores linked to this account.</div>`;
       return;
     }
     const buyButtons = (page.buy_packs || [])
@@ -311,15 +343,29 @@ class FamilyChoresBase extends HTMLElement {
       .join(" ");
     const chores = page.chores || [];
     const choreHtml = chores.length
-      ? chores.map((c) => `
+      ? chores.map((c) => {
+          const isTemplate = c.repeat === "template";
+          const donePill = c.status === "waiting"
+            ? '<span class="pill waiting">waiting</span>'
+            : c.status === "late"
+              ? '<span class="pill late">late</span>'
+              : "";
+          const todayPill = isTemplate && c.approved_today > 0
+            ? `<span class="pill ok">Done ${esc(c.approved_today)} today</span>`
+            : "";
+          const button = c.status === "waiting"
+            ? '<button class="secondary" disabled>Waiting</button>'
+            : `<button class="done" data-action="done" data-id="${c.id}">${isTemplate ? "I have done this" : "Done"}</button>`;
+          return `
         <div class="chore">
           <div class="grow">
-            <div class="title">${esc(c.icon ? c.icon + " " : "")}${esc(c.title)} <span class="pill">${esc(c.points)} pts</span>${c.status === "waiting" ? '<span class="pill waiting">waiting</span>' : c.status === "late" ? '<span class="pill late">late</span>' : ""}</div>
+            <div class="title">${esc(c.icon ? c.icon + " " : "")}${esc(c.title)} <span class="pill">${esc(c.points)} pts</span>${donePill}${todayPill}</div>
             ${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}
             <div class="muted">${c.early_text ? esc(c.early_text) : ""}${c.due_at ? ` · due ${esc(new Date(c.due_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}` : ""}</div>
           </div>
-          ${c.status === "waiting" ? `<button class="secondary" disabled>Waiting</button>` : `<button class="done" data-action="done" data-id="${c.id}">Done</button>`}
-        </div>`).join("")
+          ${button}
+        </div>`;
+        }).join("")
       : `<div class="muted">No chores yet.</div>`;
     const waiting = (page.waiting || []).map((s) => `<div class="item">${esc(s.title)} — waiting for a parent</div>`).join("");
     const history = (page.history || []).slice(0, 30).map((s) => `<div class="item">${esc(s.title)}: <span class="${s.status === "approved" ? "ok" : "late"}">${esc(s.status)}</span>${s.reject_reason ? ` — ${esc(s.reject_reason)}` : ""}${s.bonus_points ? ` (+${esc(s.bonus_points)} bonus)` : ""}</div>`).join("");
@@ -327,7 +373,7 @@ class FamilyChoresBase extends HTMLElement {
     const usage = (page.screen_usage || []).slice(0, 20).map((u) => `<div class="item">${esc(u.minutes)} min used${u.over_minutes ? ` (<span class="late">${esc(u.over_minutes)} over</span>)` : ""} <span class="muted">${esc(u.day)} · ${esc(new Date(u.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span></div>`).join("");
     const credits = (page.screen_credits || []).slice(0, 20).map((c) => `<div class="item">+${esc(c.minutes)} min <span class="muted">${c.points_spent ? `for ${esc(c.points_spent)} pts` : "from a parent"}${c.note ? " — " + esc(c.note) : ""} · ${esc(moneyDate(c.at))}</span></div>`).join("");
     this.shadowRoot.querySelector(".wrap").innerHTML = `
-      <h1>${esc(page.child.name)}’s Chores</h1>
+      ${this._topbar(`${page.child.name}’s Chores`)}
       ${this._errorHtml()}
       <div class="card">
         <div class="row">
@@ -356,7 +402,10 @@ class FamilyChoresBase extends HTMLElement {
   _renderParent() {
     const page = this._parentPage;
     if (!page) {
-      this.shadowRoot.querySelector(".wrap").innerHTML = `<div class="card">Loading…${this._errorHtml()}</div>`;
+      const body = this._parentOnly
+        ? '<div class="card">Parents only.</div>'
+        : `<div class="card">Loading…${this._errorHtml()}</div>`;
+      this.shadowRoot.querySelector(".wrap").innerHTML = `${this._topbar("Family Chores (Parents)")}${body}`;
       return;
     }
     const tabs = ["waiting", "children", "today", "chores", "history", "adjust", "reports", "settings"];
@@ -372,7 +421,7 @@ class FamilyChoresBase extends HTMLElement {
     else if (this._tab === "reports") body = this._parentReports(page);
     else if (this._tab === "settings") body = this._parentSettings(page);
     this.shadowRoot.querySelector(".wrap").innerHTML = `
-      <h1>Family Chores (Parents)</h1>
+      ${this._topbar("Family Chores (Parents)")}
       ${this._errorHtml()}
       <div class="tabs">${tabsHtml}</div>
       ${body}
@@ -439,7 +488,22 @@ class FamilyChoresBase extends HTMLElement {
 
   _parentToday(page) {
     const blocks = page.today.map((child) => {
-      const rows = child.chores.map((c) => `<div class="item">${esc(c.title)} — <span class="${c.status === "approved" ? "ok" : c.status === "missed" || c.status === "late" ? "late" : c.status === "waiting" ? "waiting" : ""}">${esc(c.status.replace("_", " "))}</span></div>`).join("");
+      const rows = child.chores.map((c) => {
+        let text = c.status.replace("_", " ");
+        let cls = c.status === "approved" ? "ok" : c.status === "missed" || c.status === "late" ? "late" : c.status === "waiting" ? "waiting" : "";
+        if (c.repeat === "template") {
+          if (c.status === "waiting") {
+            text = "waiting";
+            cls = "waiting";
+          } else if (c.approved_today > 0) {
+            text = `${c.approved_today} approved today`;
+            cls = "ok";
+          } else {
+            text = "to do";
+          }
+        }
+        return `<div class="item">${esc(c.title)} — <span class="${cls}">${esc(text)}</span></div>`;
+      }).join("");
       const earlier = (child.earlier_waiting || []).map((s) => `<div class="item">${esc(s.title)} — <span class="waiting">waiting</span> <span class="pill">pressed ${esc(s.day)}</span></div>`).join("");
       return `<div class="card"><h2>${esc(child.name)}</h2>${earlier}${rows || '<div class="muted">Nothing scheduled today.</div>'}</div>`;
     }).join("");
@@ -448,6 +512,7 @@ class FamilyChoresBase extends HTMLElement {
 
   _parentChores(page) {
     const editing = this._editingChore;
+    const hideScheduled = editing?.repeat === "template" ? "hidden" : "";
     const childOptions = page.children.filter((c) => c.active).map((c) => `<option value="${c.id}" ${editing && editing.child_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
     const weekdays = WEEKDAYS.map((d, i) => `<label><input type="checkbox" name="weekdays" value="${i}" ${editing && (editing.weekdays || []).includes(i) ? "checked" : ""}>${d}</label>`).join("");
     const form = `
@@ -457,19 +522,20 @@ class FamilyChoresBase extends HTMLElement {
           ${editing ? "" : `<div class="field"><label>Child</label><select name="child_id">${childOptions}</select></div>`}
           <div class="field"><label>Name</label><input name="title" required value="${esc(editing?.title || "")}"></div>
           <div class="field"><label>Points</label><input name="points" type="number" min="0" required value="${esc(editing?.points ?? 1)}"></div>
-          <div class="field"><label>Repeat</label><select name="repeat">
+          <div class="field"><label>Repeat</label><select name="repeat" data-change="repeat">
             <option value="one_off" ${(!editing || editing.repeat === "one_off") ? "selected" : ""}>One-off</option>
             <option value="daily" ${editing?.repeat === "daily" ? "selected" : ""}>Every day</option>
             <option value="weekdays" ${editing?.repeat === "weekdays" ? "selected" : ""}>Chosen weekdays</option>
+            <option value="template" ${editing?.repeat === "template" ? "selected" : ""}>Template (any time)</option>
           </select></div>
-          <div class="field"><label>Early bonus</label><input name="early_bonus" type="number" min="0" value="${esc(editing?.early_bonus ?? 0)}"></div>
-          <div class="field"><label>Due date</label><input name="due_date" type="date" value="${esc(editing?.due_date || "")}"></div>
-          <div class="field"><label>Due time</label><input name="due_time" type="time" value="${esc(editing?.due_time || "")}"></div>
+          <div class="field ${hideScheduled}" data-scheduled-only><label>Early bonus</label><input name="early_bonus" type="number" min="0" value="${esc(editing?.early_bonus ?? 0)}"></div>
+          <div class="field ${hideScheduled}" data-scheduled-only><label>Due date</label><input name="due_date" type="date" value="${esc(editing?.due_date || "")}"></div>
+          <div class="field ${hideScheduled}" data-scheduled-only><label>Due time</label><input name="due_time" type="time" value="${esc(editing?.due_time || "")}"></div>
           <div class="field"><label>Icon</label><input name="icon" value="${esc(editing?.icon || "")}"></div>
           <div class="field"><label>Note</label><input name="note" value="${esc(editing?.note || "")}"></div>
         </div>
-        <div class="field"><label>Weekdays (for chosen weekdays)</label><div class="row">${weekdays}</div></div>
-        <label><input type="checkbox" name="hide_after_due" ${editing?.hide_after_due ? "checked" : ""}>Hide when late</label>
+        <div class="field ${hideScheduled}" data-scheduled-only><label>Weekdays (for chosen weekdays)</label><div class="row">${weekdays}</div></div>
+        <label class="${hideScheduled}" data-scheduled-only><input type="checkbox" name="hide_after_due" ${editing?.hide_after_due ? "checked" : ""}>Hide when late</label>
         <label><input type="checkbox" name="active" ${!editing || editing.active ? "checked" : ""}>Active</label>
         <div class="row" style="margin-top:10px">
           <button type="submit">${editing ? "Save changes" : "Add chore"}</button>
@@ -541,11 +607,12 @@ class FamilyChoresBase extends HTMLElement {
 
   _parentSettings(page) {
     const s = page.settings;
-    const parents = s.admin_users.map((u) => `<label><input type="checkbox" name="parents" value="${u.id}" ${s.parents.includes(u.id) ? "checked" : ""}>${esc(u.name)}</label>`).join("");
+    const parentUsers = s.parent_users || s.admin_users || [];
+    const parents = parentUsers.map((u) => `<label><input type="checkbox" name="parents" value="${u.id}" ${s.parents.includes(u.id) ? "checked" : ""}>${esc(u.name)}</label>`).join("");
     const devices = s.notify_devices_available.map((d) => `<label><input type="checkbox" name="devices" value="${esc(d)}" ${s.notify_devices.includes(d) ? "checked" : ""}>${esc(d)}</label>`).join("");
     return `<form data-form="settings" class="card">
       <h2>Settings</h2>
-      <div class="field"><label>Parents</label><div class="row">${parents || '<span class="muted">No admin users found.</span>'}</div></div>
+      <div class="field"><label>Parents</label><div class="row">${parents || '<span class="muted">No HA users found.</span>'}</div></div>
       <div class="field"><label>Notify devices</label><div class="row">${devices || '<span class="muted">No mobile_app notify devices found.</span>'}</div></div>
       <div class="grid">
         <div class="field"><label>Minutes per point (default 5)</label><input name="minutes_per_point" type="number" min="1" value="${esc(s.minutes_per_point)}"></div>

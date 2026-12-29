@@ -32,6 +32,7 @@ from .const import (
     REASON_ADJUSTMENT,
     REPEAT_DAILY,
     REPEAT_ONCE,
+    REPEAT_TEMPLATE,
     REPEAT_WEEKDAYS,
     REPEATS,
     SIGNAL_UPDATED,
@@ -198,22 +199,28 @@ class FamilyChoresManager:
     def _parents_payload(self) -> list[str]:
         return list(self.settings.get("parents", []))
 
-    async def admin_users(self) -> list[dict[str, Any]]:
-        users = []
-        for user in await self.hass.auth.async_get_users():
-            if getattr(user, "system_generated", False):
-                continue
-            if getattr(user, "is_admin", False):
-                users.append({"id": user.id, "name": user.name})
-        return users
-
-    async def available_child_users(self) -> list[dict[str, Any]]:
+    async def available_parent_users(self) -> list[dict[str, Any]]:
         linked = {c.get("ha_user_id") for c in self.data["children"].values()}
         users = []
         for user in await self.hass.auth.async_get_users():
             if getattr(user, "system_generated", False):
                 continue
-            if not getattr(user, "is_admin", False) and user.id not in linked:
+            if user.id not in linked:
+                users.append({"id": user.id, "name": user.name})
+        return users
+
+    async def available_child_users(self) -> list[dict[str, Any]]:
+        linked = {c.get("ha_user_id") for c in self.data["children"].values()}
+        parents = set(self.settings.get("parents", []))
+        users = []
+        for user in await self.hass.auth.async_get_users():
+            if getattr(user, "system_generated", False):
+                continue
+            if (
+                not getattr(user, "is_admin", False)
+                and user.id not in linked
+                and user.id not in parents
+            ):
                 users.append({"id": user.id, "name": user.name})
         return users
 
@@ -248,10 +255,12 @@ class FamilyChoresManager:
         screen_entities: list[str] | None = None,
     ) -> dict[str, Any]:
         user = await self.hass.auth.async_get_user(ha_user_id)
-        if user is None:
+        if user is None or getattr(user, "system_generated", False):
             raise ValueError("unknown_user")
         if getattr(user, "is_admin", False):
             raise ValueError("admin_cannot_be_child")
+        if ha_user_id in self.settings.get("parents", []):
+            raise ValueError("parent_cannot_be_child")
         if any(c.get("ha_user_id") == ha_user_id for c in self.data["children"].values()):
             raise ValueError("already_linked")
         screens = self._clean_screen_entities(list(screen_entities or []))
@@ -315,31 +324,38 @@ class FamilyChoresManager:
         points_value = int(fields.get("points", 0))
         if points_value < 0:
             raise ValueError("bad_points")
-        early_bonus = int(fields.get("early_bonus") or 0)
-        if early_bonus < 0:
-            raise ValueError("bad_early_bonus")
-        due_time = fields.get("due_time") or None
-        if due_time is not None:
-            try:
-                hours, minutes = (int(p) for p in str(due_time).split(":"))
-                if not (0 <= hours < 24 and 0 <= minutes < 60):
-                    raise ValueError
-            except (ValueError, TypeError):
-                raise ValueError("bad_due_time") from None
-        due_date = fields.get("due_date") or None
-        if due_date is not None:
-            parse_date(due_date)
-        if early_bonus > 0 and not due_time:
-            raise ValueError("early_bonus_needs_due_time")
-        hide_after_due = bool(fields.get("hide_after_due", False))
-        if hide_after_due and not (due_date or due_time):
-            raise ValueError("hide_when_late_needs_due")
-        weekdays = fields.get("weekdays") or []
-        if repeat == REPEAT_WEEKDAYS:
-            if not weekdays or any(int(d) not in range(7) for d in weekdays):
-                raise ValueError("bad_weekdays")
-        else:
+        if repeat == REPEAT_TEMPLATE:
+            early_bonus = 0
+            due_time = None
+            due_date = None
+            hide_after_due = False
             weekdays = []
+        else:
+            early_bonus = int(fields.get("early_bonus") or 0)
+            if early_bonus < 0:
+                raise ValueError("bad_early_bonus")
+            due_time = fields.get("due_time") or None
+            if due_time is not None:
+                try:
+                    hours, minutes = (int(p) for p in str(due_time).split(":"))
+                    if not (0 <= hours < 24 and 0 <= minutes < 60):
+                        raise ValueError
+                except (ValueError, TypeError):
+                    raise ValueError("bad_due_time") from None
+            due_date = fields.get("due_date") or None
+            if due_date is not None:
+                parse_date(due_date)
+            if early_bonus > 0 and not due_time:
+                raise ValueError("early_bonus_needs_due_time")
+            hide_after_due = bool(fields.get("hide_after_due", False))
+            if hide_after_due and not (due_date or due_time):
+                raise ValueError("hide_when_late_needs_due")
+            weekdays = fields.get("weekdays") or []
+            if repeat == REPEAT_WEEKDAYS:
+                if not weekdays or any(int(d) not in range(7) for d in weekdays):
+                    raise ValueError("bad_weekdays")
+            else:
+                weekdays = []
         title = str(fields.get("title", "")).strip()
         if not title:
             raise ValueError("title_required")
@@ -424,7 +440,10 @@ class FamilyChoresManager:
             raise ValueError("not_scheduled_today")
         day_s = today.isoformat()
         repeat = chore.get("repeat", REPEAT_ONCE)
-        if repeat == REPEAT_ONCE:
+        if repeat == REPEAT_TEMPLATE:
+            if pending_for_chore(self.data, chore_id):
+                raise ValueError("already_pending")
+        elif repeat == REPEAT_ONCE:
             if has_approved_submission(self.data, chore_id):
                 raise ValueError("already_done")
             if pending_for_chore(self.data, chore_id):
@@ -597,13 +616,16 @@ class FamilyChoresManager:
 
     async def update_settings(self, **fields: Any) -> dict[str, Any]:
         if fields.get("parents") is not None:
-            parents = list(fields["parents"])
+            parents = list(dict.fromkeys(fields["parents"]))
+            if not parents:
+                raise ValueError("parents_required")
+            linked = {c.get("ha_user_id") for c in self.data["children"].values()}
             for user_id in parents:
                 user = await self.hass.auth.async_get_user(user_id)
-                if user is None:
+                if user is None or getattr(user, "system_generated", False):
                     raise ValueError("unknown_user")
-                if not getattr(user, "is_admin", False):
-                    raise ValueError("parent_must_be_admin")
+                if user_id in linked:
+                    raise ValueError("child_cannot_be_parent")
             self.settings["parents"] = parents
         if fields.get("notify_devices") is not None:
             devices = fields["notify_devices"]
@@ -941,10 +963,20 @@ class FamilyChoresManager:
             if not is_visible_on_child_page(self.data, chore, today, now):
                 continue
             pending = self._pending_for_child_chore(child_id, chore["id"], day_s, chore)
+            repeat = chore.get("repeat", REPEAT_ONCE)
             status = "waiting" if pending else "to_do"
             deadline = chore_deadline(chore, today)
-            if not pending and deadline and now > deadline:
+            if not pending and repeat != REPEAT_TEMPLATE and deadline and now > deadline:
                 status = "late"
+            approved_today = 0
+            if repeat == REPEAT_TEMPLATE:
+                approved_today = sum(
+                    1
+                    for s in self.data["submissions"].values()
+                    if s.get("chore_id") == chore["id"]
+                    and s.get("status") == STATUS_APPROVED
+                    and (s.get("snapshot") or {}).get("day") == day_s
+                )
             chores.append(
                 {
                     "id": chore["id"],
@@ -956,6 +988,8 @@ class FamilyChoresManager:
                     "early_text": self._early_text(chore, today),
                     "due_at": iso(deadline) if deadline else None,
                     "status": status,
+                    "repeat": repeat,
+                    "approved_today": approved_today,
                 }
             )
         chores.sort(key=lambda c: c["title"])
@@ -1010,7 +1044,8 @@ class FamilyChoresManager:
     def _pending_for_child_chore(
         self, child_id: str, chore_id: str, day_s: str, chore: dict[str, Any]
     ) -> dict[str, Any] | None:
-        if chore.get("repeat", REPEAT_ONCE) == REPEAT_ONCE:
+        repeat = chore.get("repeat", REPEAT_ONCE)
+        if repeat in (REPEAT_ONCE, REPEAT_TEMPLATE):
             return pending_for_chore(self.data, chore_id)
         return submission_for_day(self.data, chore_id, day_s, STATUS_PENDING)
 
@@ -1065,12 +1100,24 @@ class FamilyChoresManager:
                 status = chore_status_on_day(self.data, chore, today, today, now)
                 if status == "not_scheduled":
                     continue
+                repeat = chore.get("repeat", REPEAT_ONCE)
+                approved_today = 0
+                if repeat == REPEAT_TEMPLATE:
+                    approved_today = sum(
+                        1
+                        for s in self.data["submissions"].values()
+                        if s.get("chore_id") == chore["id"]
+                        and s.get("status") == STATUS_APPROVED
+                        and (s.get("snapshot") or {}).get("day") == day_s
+                    )
                 items.append(
                     {
                         "chore_id": chore["id"],
                         "title": chore["title"],
                         "points": int(chore.get("points", 0)),
                         "status": status,
+                        "repeat": repeat,
+                        "approved_today": approved_today,
                     }
                 )
             earlier_waiting = [
@@ -1152,7 +1199,7 @@ class FamilyChoresManager:
             "available_users": await self.available_child_users(),
             "settings": {
                 "parents": self._parents_payload(),
-                "admin_users": await self.admin_users(),
+                "parent_users": await self.available_parent_users(),
                 "notify_devices": list(self.settings.get("notify_devices", [])),
                 "notify_devices_available": self.notify_devices_available(),
                 "minutes_per_point": pts.minutes_per_point(self.data),
@@ -1217,7 +1264,9 @@ class FamilyChoresManager:
             points_paid = sum(self._submission_total(s) for s in approved)
             missed = 0
             repeat = chore.get("repeat", REPEAT_ONCE)
-            if repeat == REPEAT_ONCE:
+            if repeat == REPEAT_TEMPLATE:
+                missed = 0
+            elif repeat == REPEAT_ONCE:
                 if chore.get("due_date"):
                     due = parse_date(chore["due_date"])
                     if start_d <= due <= end_d and is_missed_one_off(self.data, chore, today):

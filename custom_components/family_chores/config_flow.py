@@ -13,12 +13,19 @@ from .api import get_manager
 from .const import DOMAIN
 
 
-async def _admin_options(hass) -> dict[str, str]:
-    return {
-        user.id: user.name
+async def _parent_options(hass, manager=None) -> tuple[dict[str, str], list[str]]:
+    """Return selectable parent users and the admin defaults."""
+    users = [
+        user
         for user in await hass.auth.async_get_users()
-        if getattr(user, "is_admin", False) and not getattr(user, "system_generated", False)
-    }
+        if not getattr(user, "system_generated", False)
+    ]
+    if manager is not None:
+        allowed = {user["id"] for user in await manager.available_parent_users()}
+        users = [user for user in users if user.id in allowed]
+    options = {user.id: user.name for user in users}
+    defaults = [user.id for user in users if getattr(user, "is_admin", False)]
+    return options, defaults
 
 
 class FamilyChoresConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -30,7 +37,7 @@ class FamilyChoresConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle the parent selection step."""
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
-        options = await _admin_options(self.hass)
+        options, defaults = await _parent_options(self.hass)
         errors: dict[str, str] = {}
         if user_input is not None:
             parents = list(user_input.get("parents", []))
@@ -41,7 +48,7 @@ class FamilyChoresConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
-                {vol.Optional("parents", default=list(options)): cv.multi_select(options)}
+                {vol.Optional("parents", default=defaults): cv.multi_select(options)}
             ),
             errors=errors,
         )
@@ -65,7 +72,7 @@ class FamilyChoresOptionsFlow(config_entries.OptionsFlow):
     async def async_step_parents(self, user_input: dict[str, Any] | None = None):
         """Edit the parent HA users."""
         manager = get_manager(self.hass)
-        options = await _admin_options(self.hass)
+        options, _defaults = await _parent_options(self.hass, manager)
         current = (
             list(manager.settings.get("parents", []))
             if manager

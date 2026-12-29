@@ -62,7 +62,7 @@ async def _async_register_panels(hass: HomeAssistant) -> None:
             module_url=f"{STATIC_URL_PATH}/panel.js",
             config={"mode": "parent"},
             embed_iframe=False,
-            require_admin=True,
+            require_admin=False,
         )
         store["panels_registered"] = True
 

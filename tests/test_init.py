@@ -22,12 +22,12 @@ async def test_async_setup_sets_domain_data(hass):
     assert isinstance(hass.data[DOMAIN], dict)
 
 
-async def test_panels_registered_admin_only_parent(manager, hass):
+async def test_panels_registered_for_all_users(manager, hass):
     panels = hass.data[frontend.DATA_PANELS]
     child = panels[PANEL_CHILD_URL]
     parent = panels[PANEL_PARENT_URL]
     assert child.require_admin is False
-    assert parent.require_admin is True
+    assert parent.require_admin is False
     assert child.sidebar_title == "Family Chores"
     assert parent.sidebar_title == "Family Chores (Parents)"
     assert child.component_name == "custom"
@@ -47,6 +47,14 @@ async def test_static_panel_js_served(manager, hass_client):
     text = await resp.text()
     assert "family-chores-child-panel" in text
     assert "family-chores-parent-panel" in text
+    assert "I have done this" in text
+    assert "Parents only." in text
+    assert "Template (any time)" in text
+    assert "history.back()" in text
+    assert 'data-action="back"' in text
+    assert 'data-action="home"' in text
+    assert "Done ${esc(c.approved_today)} today" in text
+    assert "approved today" in text
 
 
 async def test_unload_removes_panels_services_and_entities(hass, entry, manager, child):

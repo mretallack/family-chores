@@ -161,6 +161,72 @@ async def test_parent_services_refuse_child_and_non_parent(
                 )
 
 
+async def test_non_admin_parent_can_use_parent_services(
+    manager, admin_user, unlinked_user, child, hass
+):
+    await manager.update_settings(parents=[admin_user.id, unlinked_user.id])
+    ctx = Context(user_id=unlinked_user.id)
+    await hass.services.async_call(
+        DOMAIN,
+        "adjust_points",
+        {"child_id": child["id"], "delta": 2, "reason": "helper"},
+        blocking=True,
+        context=ctx,
+    )
+    assert pts.ledger_balance(manager.data, child["id"]) == 2
+    await hass.services.async_call(
+        DOMAIN,
+        "add_chore",
+        {"child_id": child["id"], "title": "Dog", "points": 1, "repeat": "template"},
+        blocking=True,
+        context=ctx,
+    )
+    assert any(c["repeat"] == "template" for c in manager.data["chores"].values())
+
+
+async def test_template_chore_services(manager, admin_user, child_user, child, hass):
+    parent_ctx = Context(user_id=admin_user.id)
+    await hass.services.async_call(
+        DOMAIN,
+        "add_chore",
+        {
+            "child_id": child["id"],
+            "title": "Take the dog out",
+            "points": 2,
+            "repeat": "template",
+            "due_date": "2026-12-30",
+            "due_time": "18:00",
+            "early_bonus": 2,
+            "hide_after_due": True,
+        },
+        blocking=True,
+        context=parent_ctx,
+    )
+    chore = next(iter(manager.data["chores"].values()))
+    assert chore["repeat"] == "template"
+    assert chore["due_date"] is None
+    assert chore["due_time"] is None
+    assert chore["early_bonus"] == 0
+    assert chore["hide_after_due"] is False
+
+    child_ctx = Context(user_id=child_user.id)
+    await hass.services.async_call(
+        DOMAIN, "submit_done", {"chore_id": chore["id"]}, blocking=True, context=child_ctx
+    )
+    with pytest.raises(HomeAssistantError, match="already_pending"):
+        await hass.services.async_call(
+            DOMAIN, "submit_done", {"chore_id": chore["id"]}, blocking=True, context=child_ctx
+        )
+    sub = next(iter(manager.data["submissions"].values()))
+    await hass.services.async_call(
+        DOMAIN, "approve", {"submission_id": sub["id"]}, blocking=True, context=parent_ctx
+    )
+    await hass.services.async_call(
+        DOMAIN, "submit_done", {"chore_id": chore["id"]}, blocking=True, context=child_ctx
+    )
+    assert len(manager.data["submissions"]) == 2
+
+
 async def test_child_services_require_own_linked_child(
     manager, admin_user, child_user, child, second_child, unlinked_user, hass
 ):

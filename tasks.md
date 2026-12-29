@@ -249,7 +249,7 @@ CI checks are adapted from `/home/mark/git/ukfuelfinder-ha/.github/workflows/val
 
 Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 6.1, 6.2, 6.4, 6.5, 6.6, 7, 10 (Q19–Q22).
 
-- [ ] **T11.1 — Fix the time-based screen test**
+- [x] **T11.1 — Fix the time-based screen test** *(fixed; full suite green locally, scheduled CI to confirm)*
   - CI nightly run 52455890374 failed `tests/test_screen.py::test_midnight_split_and_delete_entity_while_on` (got 354, expected 60). Cause: removing the entity closes the session at the real clock; after 00:30 the extra time is recorded.
   - Freeze the clock with `freezer.move_to("2026-12-29 00:30:00+00:00")` in that test. Check no other test depends on the real clock around midnight.
   - Run the full suite and confirm the scheduled CI run goes green.
@@ -258,7 +258,7 @@ Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 
   - Template (ad hoc) chores, one waiting Done at a time, non-admin parents, page Home/Back header.
   - Updated sections 3, 4, 5, 6.1, 6.2, 6.4, 6.5, 6.6, 7, 10 and decisions Q19–Q22.
 
-- [ ] **T11.3 — Template chores (Q19, Q20)**
+- [x] **T11.3 — Template chores (Q19, Q20)** *(code, UI and tests done 2026-12-29)*
   - Add repeat type `template` (one_off / daily / weekdays / template).
   - Always shown; no schedule, no due date, no end date. Saving as template clears due_date, due_time, early_bonus and hide_after_due; changing back starts them empty.
   - One Done waiting at a time. After approve or reject the child can press again the same day, no limit. Each approved Done pays points.
@@ -268,7 +268,7 @@ Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 
   - Parent page: repeat option in add/edit chore; Today shows template waiting or "N approved today".
   - Tests: manager rules, schedule/status, reports, services, API, panel JS.
 
-- [ ] **T11.4 — Non-admin parents (Q21)**
+- [x] **T11.4 — Non-admin parents (Q21)** *(code, flow, UI and tests done 2026-12-29)*
   - Parent list can hold any HA user who is not a linked child. A user cannot be both parent and linked child. Children stay non-admin; admins cannot be linked as children.
   - At least one parent is required; removing the last parent is refused. System users never show in pickers.
   - Config flow and options flow parent picker lists all non-system users, admins ticked by default for a new config.
@@ -277,16 +277,16 @@ Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 
   - README note: the sidebar item is visible to all logged-in users; the server guards the data.
   - Tests: config/options flow, manager parent checks, API/WS refusal for non-parent and linked child, panel render.
 
-- [ ] **T11.5 — Page header with Home and Back (Q22)**
+- [x] **T11.5 — Page header with Home and Back (Q22)** *(both panels done 2026-12-29)*
   - Both child and parent pages get a top bar: title, **Home** button to `/`, **Back** button. Back calls `history.back()` when history exists, else `/`. Swipe-back still works.
   - CSS for mobile. Tests for header markup and actions.
 
-- [ ] **T11.6 — Docs and version 0.2.0**
+- [x] **T11.6 — Docs and version 0.2.0** *(README, CHANGELOG, manifest 0.2.0 done 2026-12-29)*
   - README: template chores, non-admin parents, sidebar visibility, Home/Back header.
   - CHANGELOG: 0.2.0 entry. Bump `manifest.json` version to 0.2.0.
   - Update design status/tasks if anything changes during the build.
 
-- [ ] **T11.7 — Live test and release v0.2.0**
+- [ ] **T11.7 — Live test and release v0.2.0** *(pending live test and explicit go-ahead)*
   - Install on live HA; test template chore from child and parent pages ("I have done this", retry after decision), a non-admin parent account, Home/Back on both pages, and the midnight screen check.
   - Push, CI green (black, isort, pytest with coverage, HACS, hassfest), tag and publish release v0.2.0.
 

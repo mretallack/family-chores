@@ -59,7 +59,7 @@ add_chore:
           max: 100
     repeat:
       name: Repeat
-      description: one_off, daily or weekdays.
+      description: one_off, daily, weekdays or template (any time, no schedule).
       selector:
         text:
     weekdays:

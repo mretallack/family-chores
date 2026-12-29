@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Family Chores",
-        "description": "Pick the parent Home Assistant users. Children and chores are added later on the parent page.",
+        "description": "Pick the parent Home Assistant users. Any user who is not a linked child can be a parent; administrators are ticked by default. Children and chores are added later on the parent page.",
         "data": {
           "parents": "Parent users"
         }
@@ -28,7 +28,7 @@
       },
       "parents": {
         "title": "Parent users",
-        "description": "Parents must be Home Assistant administrators.",
+        "description": "Parents can be any Home Assistant users who are not linked children (admin or non-admin). At least one parent is required.",
         "data": {
           "parents": "Parent users"
         }

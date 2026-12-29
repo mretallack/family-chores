@@ -15,6 +15,7 @@ from custom_components.family_chores.const import (
     EVENT_SUBMITTED,
     REPEAT_DAILY,
     REPEAT_ONCE,
+    REPEAT_TEMPLATE,
     REPEAT_WEEKDAYS,
     STATUS_APPROVED,
     STATUS_PENDING,
@@ -125,8 +126,27 @@ async def test_available_child_users(manager, admin_user, child_user, child, unl
     assert unlinked_user.id in ids
     assert child_user.id not in ids
     assert admin_user.id not in ids
-    admins = await manager.admin_users()
-    assert {u["id"] for u in admins} == {admin_user.id}
+    parent_users = await manager.available_parent_users()
+    parent_ids = {u["id"] for u in parent_users}
+    assert admin_user.id in parent_ids
+    assert unlinked_user.id in parent_ids
+    assert child_user.id not in parent_ids
+
+
+async def test_parent_child_roles_are_exclusive(manager, unlinked_user):
+    await manager.update_settings(parents=[unlinked_user.id])
+    with pytest.raises(ValueError, match="parent_cannot_be_child"):
+        await manager.add_child(unlinked_user.id, "Parent")
+
+
+async def test_system_user_cannot_be_child(manager):
+    system_user = next(
+        user
+        for user in await manager.hass.auth.async_get_users()
+        if getattr(user, "system_generated", False)
+    )
+    with pytest.raises(ValueError, match="unknown_user"):
+        await manager.add_child(system_user.id, "System")
 
 
 async def test_chore_validation_and_lifecycle(manager, child):
@@ -251,6 +271,92 @@ async def test_submit_daily_rules_and_pending_from_earlier_day(manager, child):
     assert third["snapshot"]["day"] == "2026-12-30"
 
 
+async def test_template_chore_rules(manager, child):
+    template = await manager.add_chore(
+        child["id"],
+        title="Take the dog out",
+        points=2,
+        repeat=REPEAT_TEMPLATE,
+        due_date="2026-12-30",
+        due_time="18:00",
+        early_bonus=3,
+        hide_after_due=True,
+        weekdays=[0, 1],
+    )
+    assert template["repeat"] == REPEAT_TEMPLATE
+    assert template["due_date"] is None
+    assert template["due_time"] is None
+    assert template["early_bonus"] == 0
+    assert template["hide_after_due"] is False
+    assert template["weekdays"] == []
+
+    first = await manager.submit_done(child["id"], template["id"], now=dt(2026, 12, 28, 9))
+    assert first["early_earned"] is False
+    assert first["snapshot"]["early_bonus"] == 0
+    assert first["snapshot"]["due_at"] is None
+    with pytest.raises(ValueError, match="already_pending"):
+        await manager.submit_done(child["id"], template["id"], now=dt(2026, 12, 28, 10))
+    # One waiting Done at a time, even across days
+    with pytest.raises(ValueError, match="already_pending"):
+        await manager.submit_done(child["id"], template["id"], now=dt(2026, 12, 29, 9))
+    waiting_page = manager.get_child_page_data(child, now=dt(2026, 12, 29, 9))
+    assert waiting_page["chores"][0]["status"] == "waiting"
+    # Reject: child can press again the same day
+    await manager.reject_submission(first["id"], "no", now=dt(2026, 12, 28, 10))
+    second = await manager.submit_done(child["id"], template["id"], now=dt(2026, 12, 28, 11))
+    # Approve: pays points; child can press again the same day, no limit
+    await manager.approve_submission(second["id"], 1, now=dt(2026, 12, 28, 12))
+    assert pts.ledger_balance(manager.data, child["id"]) == 3
+    third = await manager.submit_done(child["id"], template["id"], now=dt(2026, 12, 28, 12))
+    await manager.approve_submission(third["id"], 0, now=dt(2026, 12, 28, 13))
+    assert pts.ledger_balance(manager.data, child["id"]) == 5
+    # Card stays after approval with today's count and the button again
+    page = manager.get_child_page_data(child, now=dt(2026, 12, 28, 14))
+    card = page["chores"][0]
+    assert card["repeat"] == REPEAT_TEMPLATE
+    assert card["status"] == "to_do"
+    assert card["approved_today"] == 2
+    assert card["due_at"] is None
+    # Next day the card stays and the count resets
+    next_day = manager.get_child_page_data(child, now=dt(2026, 12, 29, 9))
+    card = next_day["chores"][0]
+    assert card["status"] == "to_do"
+    assert card["approved_today"] == 0
+
+
+async def test_template_edit_clears_fields_and_keeps_snapshot(manager, child):
+    chore = await manager.add_chore(
+        child["id"],
+        title="Tidy",
+        points=2,
+        repeat=REPEAT_DAILY,
+        due_date="2026-12-30",
+        due_time="18:00",
+        early_bonus=1,
+        hide_after_due=True,
+    )
+    sub = await manager.submit_done(child["id"], chore["id"], now=dt(2026, 12, 28, 17))
+    assert sub["early_earned"] is True
+    updated = await manager.update_chore(chore["id"], repeat=REPEAT_TEMPLATE)
+    assert updated["due_date"] is None
+    assert updated["due_time"] is None
+    assert updated["early_bonus"] == 0
+    assert updated["hide_after_due"] is False
+    assert updated["weekdays"] == []
+    # A waiting Done keeps its snapshot and early bonus
+    stored = manager.data["submissions"][sub["id"]]
+    assert stored["snapshot"]["early_bonus"] == 1
+    assert stored["early_earned"] is True
+    assert stored["snapshot"]["due_at"] is not None
+    # Changing back starts the fields empty
+    back = await manager.update_chore(chore["id"], repeat=REPEAT_DAILY)
+    assert back["due_date"] is None
+    assert back["due_time"] is None
+    assert back["early_bonus"] == 0
+    assert back["hide_after_due"] is False
+    assert back["weekdays"] == []
+
+
 async def test_snapshot_frozen_on_done(manager, child):
     chore = await manager.add_chore(child["id"], title="Tidy", points=3)
     sub = await manager.submit_done(child["id"], chore["id"], now=dt(2026, 12, 28, 9))
@@ -358,8 +464,10 @@ async def test_update_settings_validation(manager, admin_user, child_user, secon
     assert settings["approve_bonus"] == 5
     with pytest.raises(ValueError, match="unknown_user"):
         await manager.update_settings(parents=["nope"])
-    with pytest.raises(ValueError, match="parent_must_be_admin"):
-        await manager.update_settings(parents=[child_user.id])
+    checked = await manager.update_settings(parents=[child_user.id, child_user.id])
+    assert checked["parents"] == [child_user.id]
+    with pytest.raises(ValueError, match="parents_required"):
+        await manager.update_settings(parents=[])
     with pytest.raises(ValueError, match="bad_notify_devices"):
         await manager.update_settings(notify_devices="mobile_app_a")
     with pytest.raises(ValueError, match="bad_notify_devices"):
@@ -369,6 +477,18 @@ async def test_update_settings_validation(manager, admin_user, child_user, secon
     with pytest.raises(ValueError, match="bad_approve_bonus"):
         await manager.update_settings(approve_bonus=-1)
     assert await manager.update_settings() == manager.settings
+
+
+async def test_update_settings_rejects_linked_child_as_parent(manager, child, child_user):
+    with pytest.raises(ValueError, match="child_cannot_be_parent"):
+        await manager.update_settings(parents=[child_user.id])
+    system_user = next(
+        user
+        for user in await manager.hass.auth.async_get_users()
+        if getattr(user, "system_generated", False)
+    )
+    with pytest.raises(ValueError, match="unknown_user"):
+        await manager.update_settings(parents=[system_user.id])
 
 
 async def test_child_page_data(manager, child, second_child):
@@ -446,6 +566,29 @@ async def test_parent_data(
     assert "mobile_app_phone_parent" in data["settings"]["notify_devices_available"]
     assert data["approve_bonus"] == 2
     assert data["minutes_per_point"] == 5
+
+
+async def test_parent_data_template_status(manager, child):
+    template = await manager.add_chore(child["id"], title="Dog", points=2, repeat=REPEAT_TEMPLATE)
+    data = await manager.get_parent_data(now=dt(2026, 12, 28, 9))
+    item = next(c for c in data["today"][0]["chores"] if c["chore_id"] == template["id"])
+    assert item["repeat"] == REPEAT_TEMPLATE
+    assert item["status"] == "to_do"
+    assert item["approved_today"] == 0
+    sub = await manager.submit_done(child["id"], template["id"], now=dt(2026, 12, 28, 9))
+    data = await manager.get_parent_data(now=dt(2026, 12, 28, 9))
+    item = next(c for c in data["today"][0]["chores"] if c["chore_id"] == template["id"])
+    assert item["status"] == "waiting"
+    await manager.approve_submission(sub["id"], 0, now=dt(2026, 12, 28, 10))
+    data = await manager.get_parent_data(now=dt(2026, 12, 28, 10))
+    item = next(c for c in data["today"][0]["chores"] if c["chore_id"] == template["id"])
+    assert item["status"] == "approved"
+    assert item["approved_today"] == 1
+    # Next day it shows to do again
+    data = await manager.get_parent_data(now=dt(2026, 12, 29, 9))
+    item = next(c for c in data["today"][0]["chores"] if c["chore_id"] == template["id"])
+    assert item["status"] == "to_do"
+    assert item["approved_today"] == 0
 
 
 async def test_storage_survives_reload(hass, entry, admin_user, child_user):

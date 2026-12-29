@@ -348,6 +348,92 @@ async def test_live_updates_push_to_child_and_parent(
         assert msg["type"] == "event"
 
 
+async def test_non_admin_parent_access_and_non_parent_refusal(
+    manager, admin_user, child_user, unlinked_user, child, ws_client_factory
+):
+    guest_ws = await ws_client_factory(unlinked_user)
+    resp = await _ws_call(guest_ws, {"type": "family_chores/get_parent_data"})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+    assert resp["error"]["message"] == "parent only"
+
+    await manager.update_settings(parents=[admin_user.id, unlinked_user.id])
+    resp = await _ws_call(guest_ws, {"type": "family_chores/get_parent_data"})
+    assert resp["success"] is True
+    assert resp["result"]["children"][0]["name"] == "Alex"
+
+    resp = await _ws_call(
+        guest_ws,
+        {
+            "type": "family_chores/add_chore",
+            "child_id": child["id"],
+            "title": "Via parent",
+            "points": 2,
+        },
+    )
+    assert resp["success"] is True
+
+    # A linked child is still refused parent data
+    child_ws = await ws_client_factory(child_user)
+    resp = await _ws_call(child_ws, {"type": "family_chores/get_parent_data"})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+
+
+async def test_template_chore_websocket_flow(
+    manager, admin_user, child_user, child, ws_client_factory
+):
+    admin_ws = await ws_client_factory(admin_user)
+    child_ws = await ws_client_factory(child_user)
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/add_chore",
+            "child_id": child["id"],
+            "title": "Take the dog out",
+            "points": 2,
+            "repeat": "template",
+            "due_date": "2026-12-30",
+            "due_time": "18:00",
+            "early_bonus": 2,
+            "hide_after_due": True,
+        },
+    )
+    assert resp["success"] is True
+    chore = resp["result"]["chore"]
+    assert chore["repeat"] == "template"
+    assert chore["due_date"] is None
+    assert chore["due_time"] is None
+    assert chore["early_bonus"] == 0
+    assert chore["hide_after_due"] is False
+
+    resp = await _ws_call(child_ws, {"type": "family_chores/get_child_page"})
+    assert resp["success"] is True
+    card = next(c for c in resp["result"]["chores"] if c["id"] == chore["id"])
+    assert card["repeat"] == "template"
+    assert card["status"] == "to_do"
+    assert card["approved_today"] == 0
+
+    resp = await _ws_call(child_ws, {"type": "family_chores/submit_done", "chore_id": chore["id"]})
+    assert resp["success"] is True
+    sub_id = resp["result"]["submission"]["id"]
+    resp = await _ws_call(child_ws, {"type": "family_chores/submit_done", "chore_id": chore["id"]})
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "already_pending"
+
+    resp = await _ws_call(admin_ws, {"type": "family_chores/approve", "submission_id": sub_id})
+    assert resp["success"] is True
+
+    resp = await _ws_call(child_ws, {"type": "family_chores/get_child_page"})
+    card = next(c for c in resp["result"]["chores"] if c["id"] == chore["id"])
+    assert card["status"] == "to_do"
+    assert card["approved_today"] == 1
+
+    # Can press again the same day after an approval
+    resp = await _ws_call(child_ws, {"type": "family_chores/submit_done", "chore_id": chore["id"]})
+    assert resp["success"] is True
+
+
 async def test_websocket_requires_loaded(manager, admin_user, child, ws_client_factory, hass):
     ws = await ws_client_factory(admin_user)
     hass.data["family_chores"].pop("manager")

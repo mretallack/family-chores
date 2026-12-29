@@ -13,6 +13,7 @@ from custom_components.family_chores import schedule, submissions
 from custom_components.family_chores.const import (
     REPEAT_DAILY,
     REPEAT_ONCE,
+    REPEAT_TEMPLATE,
     REPEAT_WEEKDAYS,
     STATUS_APPROVED,
     STATUS_PENDING,
@@ -347,6 +348,45 @@ def test_chore_status_on_day():
     r["status"] = STATUS_REJECTED
     empty_data["submissions"][r["id"]] = r
     assert schedule.chore_status_on_day(empty_data, rejected, today, today, now) == "to_do"
+
+
+def test_template_chore_schedule_rules():
+    today = date(2026, 12, 28)
+    now = local_dt(2026, 12, 28, 12)
+    template = _chore(
+        repeat=REPEAT_TEMPLATE,
+        due_date="2026-12-28",
+        due_time="09:00",
+        early_bonus=2,
+        hide_after_due=True,
+    )
+    # Template never has a deadline and is always scheduled and visible
+    assert schedule.chore_deadline(template, today) is None
+    assert schedule.chore_scheduled_on(template, today) is True
+    assert schedule.scheduled_days_between(template, today, date(2027, 1, 3)) == []
+    data = {"submissions": {}}
+    assert schedule.is_visible_on_child_page(data, template, today, now) is True
+    assert schedule.is_visible_on_child_page(data, template, date(2027, 1, 10), now) is True
+    assert schedule.is_missed_one_off(data, template, today) is False
+    # Never late or missed, even on a past day
+    assert schedule.chore_status_on_day(data, template, today, today, now) == "to_do"
+    assert schedule.chore_status_on_day(data, template, date(2026, 12, 1), today, now) == "to_do"
+    # One pending Done shows waiting across days
+    sub = submissions.make_submission(template, now, None)
+    assert sub["snapshot"]["due_at"] is None
+    assert sub["early_earned"] is False
+    data["submissions"][sub["id"]] = sub
+    assert schedule.chore_status_on_day(data, template, today, today, now) == "waiting"
+    assert schedule.is_visible_on_child_page(data, template, today, now) is True
+    # After approval: approved for today; approval does not hide the card; next day to_do
+    sub["status"] = STATUS_APPROVED
+    assert schedule.chore_status_on_day(data, template, today, today, now) == "approved"
+    assert schedule.is_visible_on_child_page(data, template, today, now) is True
+    assert (
+        schedule.chore_status_on_day(data, template, date(2026, 12, 29), date(2026, 12, 29), now)
+        == "to_do"
+    )
+    assert schedule.chore_status_on_day(data, template, date(2026, 12, 27), today, now) == "to_do"
 
 
 # --------------------------------------------------------------------- submissions

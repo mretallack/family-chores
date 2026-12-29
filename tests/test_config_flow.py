@@ -21,9 +21,9 @@ async def test_config_flow_pick_parents(hass, admin_user, second_admin_user, chi
     schema = result["data_schema"].schema
     parents_key = next(k for k in schema if str(k) == "parents")
     multi = schema[parents_key]
-    # Defaults include all admin users, never children
+    # All non-system users can be parents; admins are ticked by default
     assert set(parents_key.default()) == {admin_user.id, second_admin_user.id}
-    assert set(multi.options) == {admin_user.id, second_admin_user.id}
+    assert set(multi.options) == {admin_user.id, second_admin_user.id, child_user.id}
 
     # Submitting empty parents is refused
     result = await hass.config_entries.flow.async_configure(
@@ -39,6 +39,17 @@ async def test_config_flow_pick_parents(hass, admin_user, second_admin_user, chi
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert result["title"] == "Family Chores"
     assert result["data"] == {"parents": [admin_user.id, second_admin_user.id]}
+
+
+async def test_config_flow_allows_non_admin_parent(hass, child_user, admin_user):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={"parents": [admin_user.id, child_user.id]}
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"] == {"parents": [admin_user.id, child_user.id]}
 
 
 async def test_config_flow_single_instance(hass, entry):
@@ -76,6 +87,26 @@ async def test_options_flow_menu_and_parents(
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert manager.settings["parents"] == [admin_user.id, second_admin_user.id]
+
+
+async def test_options_flow_parents_non_admin_and_linked_child(
+    hass, manager, entry, admin_user, unlinked_user, child_user, child
+):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={"next_step_id": "parents"}
+    )
+    schema = result["data_schema"].schema
+    parents_key = next(k for k in schema if str(k) == "parents")
+    options = set(schema[parents_key].options)
+    assert unlinked_user.id in options
+    assert admin_user.id in options
+    assert child_user.id not in options
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={"parents": [admin_user.id, unlinked_user.id]}
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert manager.settings["parents"] == [admin_user.id, unlinked_user.id]
 
 
 async def test_options_flow_parents_update_error(hass, manager, entry, admin_user, monkeypatch):

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+Feedback round 1 from live use.
+
+- **Template (ad hoc) chores.** New `template` repeat type for chores like "Take the dog out": always shown, no schedule, no due date, no end date, never late or missed. Children get an **I have done this** button. One Done can wait at a time; after a parent approves or rejects it the child can press again the same day with no limit, and every approval pays points. The child card stays and shows **Done N today**. The parent Today tab shows waiting or **N approved today**, and reports count template approvals and points but never missed. Saving a chore as a template clears due date, due time, early bonus and hide when late; changing back starts them empty.
+- **Non-admin parent users.** Any HA user who is not a linked child can be a parent (admin or non-admin); admins are ticked by default at install. A user cannot be both parent and linked child. At least one parent is required and removing the last one is refused. System users are hidden from the parent and child pickers. The parent panel is now open to non-admin users, with every parent data request and action checked on the server; a non-parent sees **Parents only**.
+- **Page header.** Both child and parent pages have a top bar with the page title, a **Back** button (`history.back()`, falling back to `/`) and a **Home** button to `/`.
+- Scheduled chores keep their rule: one Done per day waiting or approved, retrying only after a reject.
+- Fixed the time-dependent midnight screen test so the nightly CI run is stable.
+- Version bumped to 0.2.0.
+
 ## 0.1.0 (unreleased)
 
 First version.

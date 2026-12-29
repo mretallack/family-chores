@@ -205,6 +205,26 @@ async def test_missed_one_off_after_due_and_approved_late(manager, child, freeze
     assert row["approved"] == 1 and row["missed"] == 1
 
 
+async def test_template_chore_report_counts_and_never_missed(manager, child, freezer):
+    freezer.move_to("2026-12-22 09:00:00+00:00")
+    dog = await manager.add_chore(child["id"], title="Dog", points=2, repeat="template")
+    for hour in (10, 12, 14):
+        sub = await manager.submit_done(child["id"], dog["id"], now=dt(2026, 12, 22, hour))
+        await manager.approve_submission(sub["id"], 0, now=dt(2026, 12, 22, hour + 1))
+    freezer.move_to("2026-12-28 12:00:00+00:00")
+    report = manager.get_report(child["id"], "last_week", now=dt(2026, 12, 28, 12))
+    assert report["summary"]["chores_approved"] == 3
+    assert report["summary"]["chores_missed"] == 0
+    assert report["summary"]["points_earned"] == 6
+    row = next(r for r in report["by_chore"] if r["title"] == "Dog")
+    assert row["approved"] == 3
+    assert row["missed"] == 0
+    assert row["points_paid"] == 6
+    day = next(d for d in report["day_by_day"] if d["date"] == "2026-12-22")
+    assert day["chores_approved"] == 3
+    assert day["points"] == 6
+
+
 async def test_missed_ignores_days_before_chore_created(manager, child, freezer):
     freezer.move_to("2026-12-25 09:00:00+00:00")
     await manager.add_chore(child["id"], title="New daily", points=1, repeat="daily")

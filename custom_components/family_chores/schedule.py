@@ -5,15 +5,24 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from .const import REPEAT_DAILY, REPEAT_ONCE, REPEAT_WEEKDAYS, STATUS_APPROVED, STATUS_PENDING
+from .const import (
+    REPEAT_DAILY,
+    REPEAT_ONCE,
+    REPEAT_TEMPLATE,
+    REPEAT_WEEKDAYS,
+    STATUS_APPROVED,
+    STATUS_PENDING,
+)
 from .day import at_local_time, end_of_day, local_day, parse_date
 
 
 def chore_deadline(chore: dict[str, Any], day: date) -> datetime | None:
     """Return the deadline for a chore on a given local day, if any."""
+    repeat = chore.get("repeat", REPEAT_ONCE)
+    if repeat == REPEAT_TEMPLATE:
+        return None
     due_time = chore.get("due_time") or None
     due_date = chore.get("due_date") or None
-    repeat = chore.get("repeat", REPEAT_ONCE)
 
     if repeat == REPEAT_ONCE and due_date:
         base_day = parse_date(due_date)
@@ -35,6 +44,8 @@ def chore_scheduled_on(chore: dict[str, Any], day: date) -> bool:
     if repeat == REPEAT_ONCE:
         return True
     if repeat == REPEAT_DAILY:
+        return True
+    if repeat == REPEAT_TEMPLATE:
         return True
     if repeat == REPEAT_WEEKDAYS:
         return day.weekday() in (chore.get("weekdays") or [])
@@ -84,6 +95,8 @@ def is_visible_on_child_page(
     """Return True if a chore should appear on the child's page today."""
     if not chore_scheduled_on(chore, day):
         return False
+    if chore.get("repeat", REPEAT_ONCE) == REPEAT_TEMPLATE:
+        return True
     day_s = day.isoformat()
     if chore.get("repeat", REPEAT_ONCE) == REPEAT_ONCE:
         if has_approved_submission(data, chore["id"]):
@@ -121,6 +134,8 @@ def scheduled_days_between(chore: dict[str, Any], start: date, end: date) -> lis
     cursor = start
     while cursor <= end:
         repeat = chore.get("repeat", REPEAT_ONCE)
+        if repeat == REPEAT_TEMPLATE:
+            break
         if repeat == REPEAT_ONCE:
             if chore_scheduled_on(chore, cursor):
                 days.append(cursor)
@@ -142,6 +157,13 @@ def chore_status_on_day(
     day_s = day.isoformat()
     if not chore_scheduled_on(chore, day):
         return "not_scheduled"
+    repeat = chore.get("repeat", REPEAT_ONCE)
+    if repeat == REPEAT_TEMPLATE:
+        if pending_for_chore(data, chore["id"]):
+            return "waiting"
+        if chore_approved_for_day(data, chore["id"], day_s):
+            return "approved"
+        return "to_do"
 
     pending = submission_for_day(data, chore["id"], day_s, STATUS_PENDING)
     if pending:
