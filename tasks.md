@@ -260,15 +260,17 @@ Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 
 
 - [ ] **T11.3 — Template chores (Q19, Q20)**
   - Add repeat type `template` (one_off / daily / weekdays / template).
-  - Always shown; no schedule, no due date, no end date. Reject/ignore due_date, due_time, early_bonus and hide_after_due for a template.
+  - Always shown; no schedule, no due date, no end date. Saving as template clears due_date, due_time, early_bonus and hide_after_due; changing back starts them empty.
   - One Done waiting at a time. After approve or reject the child can press again the same day, no limit. Each approved Done pays points.
+  - Scheduled chores: one Done per day, waiting or approved; retry only after a reject.
   - Never late, never missed. Reports skip templates in missed; count their approvals and points.
-  - Child page: template card with **"I have done this"** button; waiting/approved/rejected states as usual.
-  - Parent page: repeat option in add/edit chore; Today shows template waiting and approved count.
+  - Child page: template card with **"I have done this"** button. Card stays; waiting says Waiting; after approval shows "Done N today".
+  - Parent page: repeat option in add/edit chore; Today shows template waiting or "N approved today".
   - Tests: manager rules, schedule/status, reports, services, API, panel JS.
 
 - [ ] **T11.4 — Non-admin parents (Q21)**
-  - Parent list can hold any HA user who is not a linked child. A user cannot be both parent and linked child.
+  - Parent list can hold any HA user who is not a linked child. A user cannot be both parent and linked child. Children stay non-admin; admins cannot be linked as children.
+  - At least one parent is required; removing the last parent is refused. System users never show in pickers.
   - Config flow and options flow parent picker lists all non-system users, admins ticked by default for a new config.
   - Parent checks on the server use the stored parent list, not the HA admin flag. Child server checks stay as they are.
   - Parent panel registered with `require_admin=False`. Parent data WS/API calls refuse non-parents. Panel shows "Parents only" for a non-parent.
@@ -276,7 +278,7 @@ Feedback from live use by Mark on 2026-12-28/29. Design refs: sections 3, 4, 5, 
   - Tests: config/options flow, manager parent checks, API/WS refusal for non-parent and linked child, panel render.
 
 - [ ] **T11.5 — Page header with Home and Back (Q22)**
-  - Both child and parent pages get a top bar: title, **Home** button to `/`, **Back** button calling `history.back()`. Swipe-back still works.
+  - Both child and parent pages get a top bar: title, **Home** button to `/`, **Back** button. Back calls `history.back()` when history exists, else `/`. Swipe-back still works.
   - CSS for mobile. Tests for header markup and actions.
 
 - [ ] **T11.6 — Docs and version 0.2.0**
