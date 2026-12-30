@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 (2026-12-30)
+
+Feedback round 2 from live use.
+
+- **Chores page layout and editor.** The parent Chores tab now shows the chore list first with **Add chore** at the bottom. Add and edit open a full-page view in the panel (form only, tab bar hidden, scrolled to the top), with **Back**, **Cancel**, Save and the phone back gesture returning to the list. Editing shows the child's name read-only.
+- **Create a chore for several children.** The Add chore form lets a parent tick one or more children. One independent copy is made per child (own id, submissions, history and edits); changing or archiving one copy does not touch the others. Implemented as one `family_chores/add_chore` WebSocket call with `child_ids`, all copies in one save. The `child_id` form and the `add_chore` service are unchanged.
+- **Screens entity picker.** On the Children tab the Screens field is now a searchable tick-list of HA on/off entities (`binary_sensor`, `switch`, `input_boolean`) instead of a comma-separated id box. Saved ids stay listed (marked missing) if their entity is gone, so they can be unticked.
+- **Settings help text.** Each setting has a short help line. **Notify devices** now explains that Done and screen-time-zero alerts go through the Home Assistant app to each ticked phone or tablet, once per ticked device.
+- Version bumped to 0.3.0.
+
 ## 0.2.1 (2026-12-29)
 
 - Added the version to the panel script URL (`panel.js?v=0.2.1`) so Home Assistant and the browser load the new page script after each update instead of a cached old copy.

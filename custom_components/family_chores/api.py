@@ -212,7 +212,8 @@ CHORE_OPTIONAL = {
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/add_chore",
-        vol.Required("child_id"): str,
+        vol.Optional("child_id"): str,
+        vol.Optional("child_ids"): [str],
         vol.Required("title"): str,
         vol.Required("points"): vol.Coerce(int),
         vol.Optional("early_bonus"): vol.Coerce(int),
@@ -249,12 +250,23 @@ async def ws_add_chore(hass, connection, msg) -> None:
         )
         if key in msg
     }
+    has_child = "child_id" in msg
+    has_children = "child_ids" in msg
+    if has_child and has_children:
+        connection.send_error(msg["id"], "bad_request", "give child_id or child_ids, not both")
+        return
+    if not has_child and not has_children:
+        connection.send_error(msg["id"], "bad_request", "child_id or child_ids is required")
+        return
     try:
-        chore = await manager.add_chore(msg["child_id"], **fields)
+        if has_children:
+            chores = await manager.add_chore_for_children(msg["child_ids"], **fields)
+            connection.send_result(msg["id"], {"chores": chores})
+        else:
+            chore = await manager.add_chore(msg["child_id"], **fields)
+            connection.send_result(msg["id"], {"chore": chore})
     except Exception as err:  # noqa: BLE001
         _send_error(connection, msg, err)
-        return
-    connection.send_result(msg["id"], {"chore": chore})
 
 
 @websocket_api.websocket_command(

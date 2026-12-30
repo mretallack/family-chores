@@ -1,6 +1,6 @@
 # Family Chores — Design
 
-Status: draft v0.6 — 2026-12-29 (feedback round 1: template chores, non-admin parents, page header)
+Status: draft v0.7 — 2026-12-30 (feedback round 2: separate chore editor, screens entity picker, multi-child chore creation, setting help text)
 Repo: `/home/mark/git/family-chores` (branch `main`; remote `origin` is https://github.com/mretallack/family-chores.git, pushed 2026-12-28)
 
 Install target: Home Assistant at home over HTTPS. HA reports version 2026.12.3, timezone `Europe/London`, `config_dir` `/config`.
@@ -79,7 +79,7 @@ Three parts.
    - Screen-time section: minutes left, minutes used today, and **Buy 10 / 20 / 30 min** buttons with their point price. No timer buttons: HA counts from the linked device.
 
 3. **Parent side** (separate HA dashboard, parent user).
-   - **Parent dashboard** with sections in 6.4: Waiting, Children, Today, Chores, History, Adjust, Reports, Settings (6.7).
+   - **Parent dashboard** with sections in 6.4: Waiting, Children, Today, Chores, History, Adjust, Reports, Settings (6.7). The Chores tab lists chores first with **Add chore** at the bottom; add and edit open a full-page view inside the panel, not an inline form in the list (Q23). Children can pick screen entities from a searchable list instead of typing ids (Q24). Add chore can copy the new chore to several children at once, one independent copy per child (Q25). Settings carry a short help line under each option (Q26).
    - **Parent notifications** on ticked HA app devices for a new Done and for screen time at zero. Done notifications carry **Approve**, **Approve +2**, **Reject**.
    - **Parent settings on the parent page**: which HA users are parents, which HA app devices get alerts, the points-to-minutes rate, and the approve-bonus amount.
    - Services can also be called from Developer Tools or automations.
@@ -204,7 +204,7 @@ A shared device would need a login switch between children. Do not do that: give
 
 ### 6.2 What a chore has
 
-Every chore belongs to one child. Each chore has:
+Every chore belongs to one child. A chore created for several children at once is stored as one copy per child, each with its own id, history and Done; the copies are not linked (Q25). Each chore has:
 
 | Field | Needed | What it does |
 |---|---|---|
@@ -241,7 +241,7 @@ Rules:
 - A Done stays waiting until a parent answers. No expiry, no reminder in v1.
 - Parent can edit points, repeat, due time or active flag at any time; past approvals keep what they were paid.
 
-Not in the first version: photo proof, shared chores for two children, streak bonuses, supervisor tasks.
+Not in the first version: photo proof, truly shared chores where two children share one chore and one history (creating independent copies for several children is in Q25), streak bonuses, supervisor tasks.
 
 ### 6.3 Bonus points
 
@@ -270,21 +270,26 @@ Both the parent page and the child page have a top bar with the page title, a **
 | Section | What a parent sees and does |
 |---|---|
 | Waiting | Every pending Done, all children: who, chore, points, early bonus, when pressed. Buttons Approve, Approve +2, Reject (with optional reason). |
-| Children | Each child: points balance, minutes left, minutes used today, over minutes, chores waiting. Add a child, edit screens, rename, change colour, archive. |
+| Children | Each child: points balance, minutes left, minutes used today, over minutes, chores waiting. Add a child, edit screens with a searchable entity picker (Q24), rename, change colour, archive. |
 | Today | Per child, each chore: to do, waiting, approved, late or missed. Template chores show waiting, or "N approved today". |
-| Chores | Add a new chore. Edit, turn off or archive one. Full field list from 6.2. |
+| Chores | The list of chores first (all chores, as now, each with its child chip), with **Add chore** at the bottom. Edit, turn off or archive one from the list. Add and edit open a full-page view inside the panel; top bar **Back** and **Cancel** return to the list without saving (Q23). Full field list from 6.2. |
 | History | Recent points, screen-time and screen-usage changes per child. |
 | Adjust | Give or take points by hand with a reason. Give or remove screen minutes. |
 | Reports | See 6.5. |
 | Settings | Parents list, notify devices, rate, approve bonus. See 6.7. |
 
+**Chores page layout and editor (Q23).** The Chores tab shows the chore list at the top (the existing "All chores" card, each row with its child chip and the off/archived labels) and the **Add chore** button at the bottom of the card. Tapping **Add chore** or **Edit** opens a full-page view in the same panel: only the chore form is shown, scrolled to the top, and the tab bar is hidden so the form is not mixed into the list. Opening the editor adds one browser history entry, so the phone back gesture also returns to the list. In the editor the top bar **Back**, the **Cancel** button and the phone back gesture all return to the list without saving; Save returns to the list after saving. Editing shows the child's name (not changeable) so a parent knows which copy they are editing. If no child is active, Add chore is disabled with a short note.
+
 Adding a chore, in the parent view:
 
-1. Open **Add chore**.
-2. Pick the child, type the name, pick points.
+1. Tap **Add chore** at the bottom of the Chores list.
+2. Tick one or more active children (default: the only child, or the first one), type the name, pick points.
 3. Pick repeat: one-off, every day, chosen weekdays, or template (ad hoc, any time).
 4. Optional: picture, note, due time, early bonus, hide when late. These are hidden for a template chore; saving as template clears them.
-5. Save. It shows on that child's page straight away.
+5. Save. One independent copy is created per ticked child in one server call (`child_ids`), each with its own id, submissions and history (Q25). Each copy shows on its child's page straight away. A child may already have a chore with the same name; that is allowed.
+6. Editing a copy later changes only that child's copy. To give the chore to another child, use **Add chore** again and tick that child.
+
+**Screens picker (Q24).** On the Children tab, each child's **Screens** field is a picker, not a comma-separated text box. It lists HA entities that can be on or off (`binary_sensor`, `switch`, `input_boolean`) with their friendly names and entity ids, a search box, and a tick box per entity. Ticked entities are saved as `screen_entities`. Typing in the search box only hides rows; ticks already made are kept. Each child has their own search text and ticks. Already saved entity ids stay listed even if the entity is missing from HA right now (marked missing), so a removal is visible and can be unticked.
 
 Who counts as a parent:
 
@@ -339,7 +344,7 @@ Rules:
 
 ### 6.7 Screen time tracking and alerts
 
-**What counts.** On the parent page, each child has a **Screens** list: HA entities that count as screen time. For an Android phone, pick the HA app `binary_sensor.<device>_interactive` (screen on). A TV or console entity can be added too.
+**What counts.** On the parent page, each child has a **Screens** list: HA entities that count as screen time, picked from a searchable entity list (Q24). For an Android phone, pick the HA app `binary_sensor.<device>_interactive` (screen on). A TV or console entity can be added too.
 
 **Counting.** While any linked screen is on, the integration counts minutes. Two linked screens on at once still count once. All phone screen-on time counts, including pressing Done, checking points and lock-screen glances. Each on period is stored. HA's own clock is used, so a closed page or an HA restart does not lose time. The child page shows minutes left and minutes used today.
 
@@ -351,10 +356,12 @@ Rules:
 
 | Setting | What it does |
 |---|---|
-| Parents | Which HA users are parents: add or remove. |
-| Notify devices | Which HA app devices get alerts (every `mobile_app` notify device HA knows). Tick or untick. |
-| Rate | Minutes per point. Default 5 (1 point = 5 minutes), so Buy 10 min costs 2 points, 20 min costs 4, 30 min costs 6. |
-| Approve bonus | The amount on the "Approve +2" button. |
+| Parents | Which HA users are parents: add or remove. Help text: "Users who can approve chores and open this page." |
+| Notify devices | Which HA app devices get alerts (every `mobile_app` notify device HA knows). Tick or untick. Help text under the option (Q26): "When a child presses Done, or a child runs out of screen time, Home Assistant sends a notification to each ticked phone or tablet through the Home Assistant app. Tick every device a parent uses. Each alert goes once to each ticked device." |
+| Rate | Minutes per point. Default 5 (1 point = 5 minutes), so Buy 10 min costs 2 points, 20 min costs 4, 30 min costs 6. Help text: "How many screen minutes one point buys." |
+| Approve bonus | The amount on the "Approve +2" button. Help text: "Extra points on the quick-approve button." |
+
+Each setting has a short help line under it, in small muted text, so a parent can tell what it does without guessing (Q26).
 
 All parents get the alerts on all ticked devices. Each alert goes out once per event. A waiting Done that is already decided shows "already approved" or "already rejected" if another parent taps an old notification.
 
@@ -408,3 +415,7 @@ All parents get the alerts on all ticked devices. Each alert goes out once per e
 - **Q20 — One waiting Done at a time for a template chore.** The child cannot press it again until the waiting Done is approved or rejected. After an answer they can press again the same day, with no limit.
 - **Q21 — Non-admin HA users can be parents.** The parent list can hold any HA user who is not a linked child. Admins are ticked by default at install; at least one parent is required and removing the last parent is refused. System users never show in pickers. A user cannot be both a parent and a linked child; children stay non-admin. The parent page is no longer HA admin-only; the server checks the parent list and a non-parent sees "Parents only". The sidebar item is visible to all users (HA has no per-user sidebar hide for custom panels).
 - **Q22 — Page header with Home and Back.** Both the child and parent pages have a top bar with title, a Home button going to `/`, and a Back button. Back calls `history.back()` when there is history; otherwise it goes to `/` like Home. Swipe-back still works.
+- **Q23 — Chore list first, separate add/edit view.** On the parent Chores tab the chore list is at the top and **Add chore** is at the bottom. Add and edit open a full-page view inside the same panel, showing only the form, scrolled to the top, with the tab bar hidden. In the editor, top bar **Back**, **Cancel** and the phone back gesture return to the list without saving; Save returns to the list after saving. The editor adds one browser history entry so the phone back gesture works like Back. No inline form in the list; no second HA sidebar panel. Editing shows the child's name as read-only; Add chore ticks one or more active children.
+- **Q24 — Screens entity picker.** On the parent Children tab, the Screens field is a searchable list of HA entities (`binary_sensor`, `switch`, `input_boolean`) with friendly names, entity ids and tick boxes, instead of a comma-separated entity-id text box. Searching only hides rows and keeps ticks; each child has their own search text. Saved ids stay listed (marked missing) even if the entity is missing right now. Stored as `screen_entities` as before.
+- **Q25 — Create a chore for several children at once.** The Add chore form lets a parent tick one or more children. On save, one independent chore copy is made per child: own id, own submissions, own history, own edits. The copies are not linked, so editing or archiving one child's copy does not touch the others. The parent panel sends one `family_chores/add_chore` WebSocket call with `child_ids` (a list of one or more children); the server validates once and creates all the copies in one storage save, so there is no half-made set. The command still accepts `child_id` for existing callers, and the `family_chores.add_chore` service still takes one child. Editing a chore still edits a single child's copy.
+- **Q26 — Short help text for settings.** Each setting on the parent Settings tab has a short muted help line under it. **Notify devices** gets the fuller text explaining that alerts for a new Done and for screen time running out are sent through the Home Assistant app to each ticked phone or tablet, and that each alert goes once per ticked device.

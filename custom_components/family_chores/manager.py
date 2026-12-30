@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -392,6 +393,34 @@ class FamilyChoresManager:
         self.data["chores"][chore_id] = chore
         await self.async_save()
         return chore
+
+    async def add_chore_for_children(
+        self, child_ids: list[str], **fields: Any
+    ) -> list[dict[str, Any]]:
+        """Add one independent chore copy per child in a single save."""
+        unique = list(dict.fromkeys(child_ids or []))
+        if not unique:
+            raise ValueError("no_children")
+        for child_id in unique:
+            child = self._require_child(child_id)
+            if not child.get("active", True):
+                raise ValueError("child_inactive")
+        clean = self._validate_chore_fields(fields)
+        created_at = iso(local_now())
+        created = []
+        for child_id in unique:
+            chore_id = pts.new_id()
+            chore = {
+                "id": chore_id,
+                "child_id": child_id,
+                "archived": False,
+                "created_at": created_at,
+                **copy.deepcopy(clean),
+            }
+            self.data["chores"][chore_id] = chore
+            created.append(chore)
+        await self.async_save()
+        return created
 
     async def update_chore(self, chore_id: str, **fields: Any) -> dict[str, Any]:
         chore = self.data["chores"].get(chore_id)

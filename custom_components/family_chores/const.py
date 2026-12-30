@@ -2,7 +2,7 @@
 
 DOMAIN = "family_chores"
 NAME = "Family Chores"
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 1

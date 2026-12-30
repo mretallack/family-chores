@@ -39,8 +39,14 @@ const STYLES = `
   .topbar { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
   .topbar h1 { flex: 1; margin: 0; font-size: 1.25rem; }
   .topbar button { padding: 10px 14px; }
+  .help { opacity: .7; font-size: .85rem; margin-top: 2px; max-width: 680px; }
+  .screen-picker { max-height: 220px; overflow-y: auto; border: 1px solid var(--divider-color, #cbd5e1); border-radius: 10px; padding: 6px 8px; margin-top: 4px; }
+  .screen-option { display: flex; gap: 8px; align-items: center; width: 100%; margin: 2px 0; }
+  .screen-option input { flex: none; }
   .hidden { display: none !important; }
 `;
+
+const SCREEN_DOMAINS = ["binary_sensor", "switch", "input_boolean"];
 
 function esc(value) {
   return String(value ?? "")
@@ -74,10 +80,19 @@ class FamilyChoresBase extends HTMLElement {
     this._error = "";
     this._tab = "waiting";
     this._report = null;
-    this._editingChore = null;
+    this._choreEditor = null;
+    this._screenSearch = {};
     this._childPage = null;
     this._parentPage = null;
     this._parentOnly = false;
+    this._editorPushed = false;
+    this._onPopState = () => {
+      if (this._choreEditor) {
+        this._choreEditor = null;
+        this._editorPushed = false;
+        this._render();
+      }
+    };
     this._onFocus = () => {
       if (this._hass) this._load();
     };
@@ -91,6 +106,7 @@ class FamilyChoresBase extends HTMLElement {
     if (!this._loaded && hass && hass.connection) {
       this._loaded = true;
       window.addEventListener("focus", this._onFocus);
+      window.addEventListener("popstate", this._onPopState);
       document.addEventListener("visibilitychange", this._onVisibility);
       this._start();
     }
@@ -102,6 +118,7 @@ class FamilyChoresBase extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener("focus", this._onFocus);
+    window.removeEventListener("popstate", this._onPopState);
     document.removeEventListener("visibilitychange", this._onVisibility);
     if (this._unsub) {
       this._unsub.then((fn) => fn && fn()).catch(() => {});
@@ -169,6 +186,52 @@ class FamilyChoresBase extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-change]").forEach((el) => {
       el.addEventListener("change", (ev) => this._onChange(ev));
     });
+    this.shadowRoot.querySelectorAll("[data-screen-search]").forEach((el) => {
+      el.addEventListener("input", (ev) => this._onScreenSearch(ev));
+    });
+  }
+
+  _openChoreEditor(chore) {
+    this._choreEditor = { chore: chore || null };
+    this._tab = "chores";
+    this._error = "";
+    this._editorPushed = false;
+    try {
+      window.history.pushState({ familyChoresEditor: true }, "");
+      this._editorPushed = true;
+    } catch (_) {
+      // history not available; editor still opens
+    }
+    this._render();
+    window.scrollTo(0, 0);
+  }
+
+  _stepBackFromEditor() {
+    if (!this._editorPushed) return;
+    this._editorPushed = false;
+    try {
+      window.history.back();
+    } catch (_) {
+      // no history to step back to
+    }
+  }
+
+  _closeChoreEditor(goBack = true) {
+    this._choreEditor = null;
+    if (goBack) this._stepBackFromEditor();
+    this._render();
+  }
+
+  _onScreenSearch(ev) {
+    const input = ev.currentTarget;
+    const childId = input.dataset.screenSearch;
+    const query = input.value.trim().toLowerCase();
+    this._screenSearch[childId] = input.value;
+    const picker = input.closest("form")?.querySelector("[data-screen-picker]");
+    if (!picker) return;
+    picker.querySelectorAll(".screen-option").forEach((row) => {
+      row.classList.toggle("hidden", Boolean(query) && !row.dataset.text.includes(query));
+    });
   }
 
   async _onClick(ev) {
@@ -179,6 +242,10 @@ class FamilyChoresBase extends HTMLElement {
       window.location.href = "/";
       return;
     } else if (action === "back") {
+      if (this._choreEditor) {
+        this._closeChoreEditor(true);
+        return;
+      }
       if (window.history.length > 1) window.history.back();
       else window.location.href = "/";
       return;
@@ -208,13 +275,12 @@ class FamilyChoresBase extends HTMLElement {
       await this._call({ type: "family_chores/reject", submission_id: id, reason });
     } else if (action === "archive-child") {
       await this._call({ type: "family_chores/archive_child", child_id: id, active: target.dataset.active !== "1" });
+    } else if (action === "add-chore") {
+      this._openChoreEditor(null);
     } else if (action === "edit-chore") {
-      this._editingChore = this._parentPage.chores.find((c) => c.id === id) || null;
-      this._tab = "chores";
-      this._render();
+      this._openChoreEditor(this._parentPage.chores.find((c) => c.id === id) || null);
     } else if (action === "cancel-edit-chore") {
-      this._editingChore = null;
-      this._render();
+      this._closeChoreEditor(true);
     } else if (action === "toggle-chore") {
       await this._call({ type: "family_chores/update_chore", chore_id: id, active: target.dataset.active !== "1" });
     } else if (action === "archive-chore") {
@@ -251,7 +317,9 @@ class FamilyChoresBase extends HTMLElement {
       const payload = { type: "family_chores/add_child", ha_user_id: data.ha_user_id, name: data.name, colour: data.colour, icon: data.icon };
       await this._call(payload);
     } else if (kind === "update-child") {
-      const entities = (data.screen_entities || "").split(",").map((s) => s.trim()).filter(Boolean);
+      const entities = [...form.querySelectorAll("input[name=screen_entities]:checked")].map(
+        (c) => c.value
+      );
       await this._call({
         type: "family_chores/update_child",
         child_id: data.child_id,
@@ -261,9 +329,17 @@ class FamilyChoresBase extends HTMLElement {
         screen_entities: entities,
       });
     } else if (kind === "chore") {
+      const editing = this._choreEditor?.chore || null;
+      const childIds = [...form.querySelectorAll("input[name=child_ids]:checked")].map(
+        (c) => c.value
+      );
+      if (!editing && !childIds.length) {
+        this._error = "Pick at least one child.";
+        this._render();
+        return;
+      }
       const payload = {
-        type: this._editingChore ? "family_chores/update_chore" : "family_chores/add_chore",
-        child_id: data.child_id,
+        type: editing ? "family_chores/update_chore" : "family_chores/add_chore",
         title: data.title,
         points: Number(data.points || 0),
         early_bonus: Number(data.early_bonus || 0),
@@ -276,14 +352,16 @@ class FamilyChoresBase extends HTMLElement {
         icon: data.icon || "",
         active: form.querySelector("input[name=active]")?.checked ?? true,
       };
-      if (this._editingChore) {
-        payload.chore_id = this._editingChore.id;
-        delete payload.child_id;
+      if (editing) {
+        payload.chore_id = editing.id;
+      } else {
+        payload.child_ids = childIds;
       }
       const res = await this._call(payload);
       if (res) {
-        this._editingChore = null;
-        this._load();
+        this._choreEditor = null;
+        this._stepBackFromEditor();
+        this._render();
       }
     } else if (kind === "adjust") {
       const childId = data.child_id;
@@ -420,10 +498,11 @@ class FamilyChoresBase extends HTMLElement {
     else if (this._tab === "adjust") body = this._parentAdjust(page);
     else if (this._tab === "reports") body = this._parentReports(page);
     else if (this._tab === "settings") body = this._parentSettings(page);
+    const inEditor = this._tab === "chores" && Boolean(this._choreEditor);
     this.shadowRoot.querySelector(".wrap").innerHTML = `
       ${this._topbar("Family Chores (Parents)")}
       ${this._errorHtml()}
-      <div class="tabs">${tabsHtml}</div>
+      ${inEditor ? "" : `<div class="tabs">${tabsHtml}</div>`}
       ${body}
     `;
   }
@@ -448,6 +527,47 @@ class FamilyChoresBase extends HTMLElement {
     return `<div class="card"><h2>Waiting</h2>${items}</div>`;
   }
 
+  _screenPicker(c) {
+    const saved = c.screen_entities || [];
+    const states = this._hass?.states || {};
+    const entries = [];
+    const seen = new Set();
+    for (const id of saved) {
+      seen.add(id);
+      const st = states[id];
+      entries.push({
+        id,
+        name: st?.attributes?.friendly_name || id,
+        missing: !st,
+      });
+    }
+    const found = Object.keys(states)
+      .filter((id) => SCREEN_DOMAINS.some((d) => id.startsWith(d + ".")) && !seen.has(id))
+      .map((id) => ({
+        id,
+        name: states[id]?.attributes?.friendly_name || id,
+        missing: false,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    const all = entries.concat(found);
+    const search = this._screenSearch[c.id] || "";
+    const query = search.trim().toLowerCase();
+    const rows = all
+      .map((o) => {
+        const text = `${o.name} ${o.id}`.toLowerCase();
+        const hidden = Boolean(query) && !text.includes(query);
+        return `<label class="screen-option ${hidden ? "hidden" : ""}" data-text="${esc(text)}">
+          <input type="checkbox" name="screen_entities" value="${esc(o.id)}" ${saved.includes(o.id) ? "checked" : ""}>
+          <span>${esc(o.name)} <span class="muted">${esc(o.id)}${o.missing ? " (missing)" : ""}</span></span>
+        </label>`;
+      })
+      .join("");
+    return `<div class="field"><label>Screens</label>
+      <input type="search" data-screen-search="${esc(c.id)}" placeholder="Search screens…" value="${esc(search)}" aria-label="Search screens for ${esc(c.name)}">
+      <div class="screen-picker" data-screen-picker="${esc(c.id)}">${rows || '<span class="muted">No screen entities found.</span>'}</div>
+    </div>`;
+  }
+
   _parentChildren(page) {
     const items = page.children.map((c) => `
       <div class="item">
@@ -464,10 +584,8 @@ class FamilyChoresBase extends HTMLElement {
             <div class="field"><label>Name</label><input name="name" value="${esc(c.name)}"></div>
             <div class="field"><label>Colour</label><input name="colour" value="${esc(c.colour || "#4e79a7")}"></div>
             <div class="field"><label>Icon</label><input name="icon" value="${esc(c.icon || "mdi:account")}"></div>
-            <div class="field"><label>Screens (entity ids, comma separated)</label>
-              <input name="screen_entities" value="${esc((c.screen_entities || []).join(", "))}" placeholder="binary_sensor.phone_interactive">
-            </div>
           </div>
+          ${this._screenPicker(c)}
           <button class="secondary" type="submit">Save child</button>
         </form>
       </div>`).join("");
@@ -511,15 +629,42 @@ class FamilyChoresBase extends HTMLElement {
   }
 
   _parentChores(page) {
-    const editing = this._editingChore;
+    if (this._choreEditor) return this._parentChoreEditor(page);
+    const names = Object.fromEntries(page.children.map((c) => [c.id, c.name]));
+    const list = page.chores.map((c) => `
+      <div class="item">
+        <div class="row">
+          <div style="flex:1"><strong>${esc(c.title)}</strong> <span class="pill">${esc(c.points)} pts</span> <span class="pill">${esc(names[c.child_id] || "?")}</span>${c.archived ? '<span class="pill late">archived</span>' : c.active ? "" : '<span class="pill late">off</span>'}
+            <div class="muted">${esc(c.repeat)}${c.weekdays?.length ? ` (${c.weekdays.map((d) => WEEKDAYS[d]).join(", ")})` : ""}${c.due_time ? ` · due ${esc(c.due_time)}` : ""}${c.due_date ? ` · ${esc(c.due_date)}` : ""}${c.early_bonus ? ` · early +${esc(c.early_bonus)}` : ""}</div>
+          </div>
+          ${c.archived ? "" : `<button class="secondary" data-action="edit-chore" data-id="${c.id}">Edit</button>
+          <button class="secondary" data-action="toggle-chore" data-id="${c.id}" data-active="${c.active ? "1" : "0"}">${c.active ? "Turn off" : "Turn on"}</button>
+          <button class="danger" data-action="archive-chore" data-id="${c.id}">Archive</button>`}
+        </div>
+      </div>`).join("");
+    const activeChildren = page.children.filter((c) => c.active);
+    const addButton = activeChildren.length
+      ? '<button data-action="add-chore">Add chore</button>'
+      : '<div class="muted">Add an active child first, then you can add chores.</div>';
+    return `<div class="card"><h2>All chores</h2>${list || '<div class="muted">No chores yet.</div>'}
+      <div class="row" style="margin-top:12px">${addButton}</div>
+    </div>`;
+  }
+
+  _parentChoreEditor(page) {
+    const editing = this._choreEditor?.chore || null;
     const hideScheduled = editing?.repeat === "template" ? "hidden" : "";
-    const childOptions = page.children.filter((c) => c.active).map((c) => `<option value="${c.id}" ${editing && editing.child_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+    const activeChildren = page.children.filter((c) => c.active);
+    const childChecks = activeChildren.map((c, i) => `<label><input type="checkbox" name="child_ids" value="${esc(c.id)}" ${i === 0 ? "checked" : ""}>${esc(c.name)}</label>`).join("");
+    const editChild = editing ? page.children.find((c) => c.id === editing.child_id) : null;
     const weekdays = WEEKDAYS.map((d, i) => `<label><input type="checkbox" name="weekdays" value="${i}" ${editing && (editing.weekdays || []).includes(i) ? "checked" : ""}>${d}</label>`).join("");
-    const form = `
+    return `
       <form data-form="chore" class="card">
         <h2>${editing ? `Edit chore: ${esc(editing.title)}` : "Add chore"}</h2>
+        ${editing
+          ? `<div class="field"><label>Child</label><div>${esc(editChild?.name || "?")}</div></div>`
+          : `<div class="field"><label>Children (tick one or more)</label><div class="row">${childChecks || '<span class="muted">No active children.</span>'}</div><div class="help">Each ticked child gets their own separate copy of this chore.</div></div>`}
         <div class="grid">
-          ${editing ? "" : `<div class="field"><label>Child</label><select name="child_id">${childOptions}</select></div>`}
           <div class="field"><label>Name</label><input name="title" required value="${esc(editing?.title || "")}"></div>
           <div class="field"><label>Points</label><input name="points" type="number" min="0" required value="${esc(editing?.points ?? 1)}"></div>
           <div class="field"><label>Repeat</label><select name="repeat" data-change="repeat">
@@ -539,22 +684,9 @@ class FamilyChoresBase extends HTMLElement {
         <label><input type="checkbox" name="active" ${!editing || editing.active ? "checked" : ""}>Active</label>
         <div class="row" style="margin-top:10px">
           <button type="submit">${editing ? "Save changes" : "Add chore"}</button>
-          ${editing ? '<button type="button" class="secondary" data-action="cancel-edit-chore">Cancel</button>' : ""}
+          <button type="button" class="secondary" data-action="cancel-edit-chore">Cancel</button>
         </div>
       </form>`;
-    const names = Object.fromEntries(page.children.map((c) => [c.id, c.name]));
-    const list = page.chores.map((c) => `
-      <div class="item">
-        <div class="row">
-          <div style="flex:1"><strong>${esc(c.title)}</strong> <span class="pill">${esc(c.points)} pts</span> <span class="pill">${esc(names[c.child_id] || "?")}</span>${c.archived ? '<span class="pill late">archived</span>' : c.active ? "" : '<span class="pill late">off</span>'}
-            <div class="muted">${esc(c.repeat)}${c.weekdays?.length ? ` (${c.weekdays.map((d) => WEEKDAYS[d]).join(", ")})` : ""}${c.due_time ? ` · due ${esc(c.due_time)}` : ""}${c.due_date ? ` · ${esc(c.due_date)}` : ""}${c.early_bonus ? ` · early +${esc(c.early_bonus)}` : ""}</div>
-          </div>
-          ${c.archived ? "" : `<button class="secondary" data-action="edit-chore" data-id="${c.id}">Edit</button>
-          <button class="secondary" data-action="toggle-chore" data-id="${c.id}" data-active="${c.active ? "1" : "0"}">${c.active ? "Turn off" : "Turn on"}</button>
-          <button class="danger" data-action="archive-chore" data-id="${c.id}">Archive</button>`}
-        </div>
-      </div>`).join("");
-    return `${form}<div class="card"><h2>All chores</h2>${list || '<div class="muted">No chores yet.</div>'}</div>`;
   }
 
   _parentHistory(page) {
@@ -612,11 +744,19 @@ class FamilyChoresBase extends HTMLElement {
     const devices = s.notify_devices_available.map((d) => `<label><input type="checkbox" name="devices" value="${esc(d)}" ${s.notify_devices.includes(d) ? "checked" : ""}>${esc(d)}</label>`).join("");
     return `<form data-form="settings" class="card">
       <h2>Settings</h2>
-      <div class="field"><label>Parents</label><div class="row">${parents || '<span class="muted">No HA users found.</span>'}</div></div>
-      <div class="field"><label>Notify devices</label><div class="row">${devices || '<span class="muted">No mobile_app notify devices found.</span>'}</div></div>
+      <div class="field"><label>Parents</label><div class="row">${parents || '<span class="muted">No HA users found.</span>'}</div>
+        <div class="help">Users who can approve chores and open this page.</div>
+      </div>
+      <div class="field"><label>Notify devices</label><div class="row">${devices || '<span class="muted">No mobile_app notify devices found.</span>'}</div>
+        <div class="help">When a child presses Done, or a child runs out of screen time, Home Assistant sends a notification to each ticked phone or tablet through the Home Assistant app. Tick every device a parent uses. Each alert goes once to each ticked device.</div>
+      </div>
       <div class="grid">
-        <div class="field"><label>Minutes per point (default 5)</label><input name="minutes_per_point" type="number" min="1" value="${esc(s.minutes_per_point)}"></div>
-        <div class="field"><label>Approve bonus (default 2)</label><input name="approve_bonus" type="number" min="0" value="${esc(s.approve_bonus)}"></div>
+        <div class="field"><label>Minutes per point (default 5)</label><input name="minutes_per_point" type="number" min="1" value="${esc(s.minutes_per_point)}">
+          <div class="help">How many screen minutes one point buys.</div>
+        </div>
+        <div class="field"><label>Approve bonus (default 2)</label><input name="approve_bonus" type="number" min="0" value="${esc(s.approve_bonus)}">
+          <div class="help">Extra points on the quick-approve button.</div>
+        </div>
       </div>
       <button type="submit">Save settings</button>
     </form>`;
