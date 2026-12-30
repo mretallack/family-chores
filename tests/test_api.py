@@ -434,6 +434,129 @@ async def test_template_chore_websocket_flow(
     assert resp["success"] is True
 
 
+async def test_add_chore_for_several_children_independent_copies(
+    manager,
+    admin_user,
+    child_user,
+    second_child_user,
+    child,
+    second_child,
+    ws_client_factory,
+):
+    admin_ws = await ws_client_factory(admin_user)
+    first_ws = await ws_client_factory(child_user)
+    second_ws = await ws_client_factory(second_child_user)
+
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/add_chore",
+            "child_ids": [child["id"], second_child["id"]],
+            "title": "Tidy bedroom",
+            "points": 3,
+            "repeat": "daily",
+            "weekdays": [0, 3],
+        },
+    )
+    assert resp["success"] is True
+    chores = resp["result"]["chores"]
+    assert len(chores) == 2
+    assert chores[0]["id"] != chores[1]["id"]
+    assert [c["child_id"] for c in chores] == [child["id"], second_child["id"]]
+    assert all(c["title"] == "Tidy bedroom" for c in chores)
+    # Copies do not share mutable field lists
+    assert chores[0]["weekdays"] is not chores[1]["weekdays"]
+
+    # Duplicate child ids are collapsed to one copy
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/add_chore",
+            "child_ids": [child["id"], child["id"]],
+            "title": "Only once",
+            "points": 1,
+        },
+    )
+    assert resp["success"] is True
+    assert len(resp["result"]["chores"]) == 1
+
+    # Each child page shows only their own copy
+    resp = await _ws_call(first_ws, {"type": "family_chores/get_child_page"})
+    first_ids = [c["id"] for c in resp["result"]["chores"]]
+    assert chores[0]["id"] in first_ids
+    assert chores[1]["id"] not in first_ids
+    resp = await _ws_call(second_ws, {"type": "family_chores/get_child_page"})
+    second_ids = [c["id"] for c in resp["result"]["chores"]]
+    assert chores[1]["id"] in second_ids
+    assert chores[0]["id"] not in second_ids
+
+    # Editing one copy leaves the other unchanged
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/update_chore",
+            "chore_id": chores[0]["id"],
+            "title": "Tidy room",
+            "points": 5,
+        },
+    )
+    assert resp["success"] is True
+    assert manager.data["chores"][chores[0]["id"]]["title"] == "Tidy room"
+    assert manager.data["chores"][chores[1]["id"]]["title"] == "Tidy bedroom"
+    assert manager.data["chores"][chores[1]["id"]]["points"] == 3
+    assert manager.data["chores"][chores[1]["id"]]["weekdays"] == []
+
+    # Archiving one copy leaves the other active
+    resp = await _ws_call(
+        admin_ws, {"type": "family_chores/archive_chore", "chore_id": chores[0]["id"]}
+    )
+    assert resp["success"] is True
+    assert manager.data["chores"][chores[0]["id"]]["archived"] is True
+    assert manager.data["chores"][chores[1]["id"]]["archived"] is False
+
+    # Child can press Done on their own copy, not the other child's
+    resp = await _ws_call(
+        second_ws, {"type": "family_chores/submit_done", "chore_id": chores[1]["id"]}
+    )
+    assert resp["success"] is True
+    resp = await _ws_call(
+        first_ws, {"type": "family_chores/submit_done", "chore_id": chores[1]["id"]}
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "unauthorized"
+
+    # Validation failures make no copies
+    before = len(manager.data["chores"])
+    for payload, code in (
+        ({"child_ids": [], "title": "X", "points": 1}, "no_children"),
+        ({"child_ids": [child["id"], "missing"], "title": "X", "points": 1}, "unknown_child"),
+        (
+            {"child_id": child["id"], "child_ids": [child["id"]], "title": "X", "points": 1},
+            "bad_request",
+        ),
+        ({"title": "X", "points": 1}, "bad_request"),
+        ({"child_ids": [child["id"]], "title": "X", "points": -1}, "bad_points"),
+    ):
+        resp = await _ws_call(admin_ws, {"type": "family_chores/add_chore", **payload})
+        assert resp["success"] is False, payload
+        assert resp["error"]["code"] == code, payload
+
+    # Archived child refused, and no copies made for the active child either
+    await manager.archive_child(second_child["id"], False)
+    resp = await _ws_call(
+        admin_ws,
+        {
+            "type": "family_chores/add_chore",
+            "child_ids": [child["id"], second_child["id"]],
+            "title": "X",
+            "points": 1,
+        },
+    )
+    assert resp["success"] is False
+    assert resp["error"]["code"] == "child_inactive"
+    assert len(manager.data["chores"]) == before
+
+
 async def test_websocket_requires_loaded(manager, admin_user, child, ws_client_factory, hass):
     ws = await ws_client_factory(admin_user)
     hass.data["family_chores"].pop("manager")

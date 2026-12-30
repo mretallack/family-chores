@@ -298,21 +298,21 @@ Feedback from live use by Mark on 2026-12-30. Design refs: sections 4, 6.2, 6.4,
   - Separate add/edit chore view, Chores list first with Add at bottom, Screens entity picker, create a chore for several children as independent copies, setting help text including Notify devices.
   - Updated sections 4, 6.2, 6.4, 6.7, 10 and decisions Q23–Q26.
 
-- [ ] **T12.2 — Chores tab layout and separate add/edit view (Q23)**
+- [x] **T12.2 — Chores tab layout and separate add/edit view (Q23)** *(done 2026-12-30)*
   - Chores tab: the existing "All chores" list card at the top, **Add chore** button at the bottom of the card.
   - Tapping Add chore or Edit opens a full-page editor view in the same panel: only the form is shown, scrolled to the top, tab bar hidden. Heading says Add chore or Edit chore plus the chore's name for edit.
   - In the editor, top bar **Back**, **Cancel** and the phone back gesture return to the list without saving; Save returns to the list after saving. Opening the editor adds one browser history entry (`history.pushState`), and a `popstate` listener closes the editor back to the list.
   - Edit shows the child's name read-only. No inline chore form in the list. Existing fields and template hiding stay as they are.
   - If no child is active, disable Add chore with a short note.
 
-- [ ] **T12.3 — Screens entity picker on Children tab (Q24)**
+- [x] **T12.3 — Screens entity picker on Children tab (Q24)** *(done 2026-12-30)*
   - Replace the comma-separated Screens text box with a searchable tick-list of HA entities from `hass.states` in domains `binary_sensor`, `switch`, `input_boolean`, showing friendly name and entity id.
   - Search box filters by name or id. Searching only hides rows and keeps ticks; each child's search text is separate (kept per child while the page is open).
   - Ticked entities save to `screen_entities`.
   - Already saved entity ids stay shown (marked missing) if the entity is not in HA right now, so they can be unticked.
   - Keep server validation as is; removing a ticked entity while it is on still closes the usage period first.
 
-- [ ] **T12.4 — Create a chore for several children as independent copies (Q25)**
+- [x] **T12.4 — Create a chore for several children as independent copies (Q25)** *(done 2026-12-30)*
   - Add chore form: tick one or more active children (default the only child or the first one; at least one required, error if none).
   - Parent panel sends one `family_chores/add_chore` WS call with `child_ids` (one or more). Server validates once and creates one independent chore per child in one save: own id, submissions and history; copies are not linked. Keep `child_id` accepted for existing callers; the `family_chores.add_chore` service keeps one child.
   - Editing a copy changes only that child's copy. A child may already have a chore with the same name; duplicates are allowed. Storage shape is unchanged (one chore row per child).
@@ -320,16 +320,16 @@ Feedback from live use by Mark on 2026-12-30. Design refs: sections 4, 6.2, 6.4,
   - Show the error and keep the form open; reload the list after saving.
   - Tests: adding the same chore to two children makes two independent chores; editing or archiving one leaves the other untouched; each child's page shows only their own copy; validation failures make no copies.
 
-- [ ] **T12.5 — Settings help text (Q26)**
+- [x] **T12.5 — Settings help text (Q26)** *(done 2026-12-30)*
   - Short muted help line under each Settings option: Parents, Notify devices, Rate, Approve bonus.
   - Notify devices help text explains: alerts for a new Done and for screen time running out go through the Home Assistant app to each ticked phone or tablet; tick every device a parent uses; each alert goes once to each ticked device.
   - Tests: panel static strings include the Notify devices help text.
 
-- [ ] **T12.6 — Static panel tests (T12.2–T12.5)**
+- [x] **T12.6 — Static panel tests (T12.2–T12.5)** *(done 2026-12-30: 112 tests pass, 98% coverage)*
   - Assert panel.js contains the list-first layout and Add chore button, editor Back/Cancel/Save actions and history push/pop handling, entity picker strings and domain filter, multi-child checkboxes and the single add_chore call sending `child_ids`, and the setting help lines.
   - Run black, isort, full pytest with coverage, and CI green on the PR.
 
-- [ ] **T12.7 — Docs and version 0.3.0**
+- [x] **T12.7 — Docs and version 0.3.0** *(README, CHANGELOG, manifest and const VERSION 0.3.0 done 2026-12-30)*
   - README: Chores page layout, separate add/edit view, multi-child chore creation, Screens picker, Settings help text.
   - CHANGELOG: 0.3.0 entry. Bump `manifest.json` and `const.py` VERSION to 0.3.0 (panel script URL picks up `?v=0.3.0`).
   - Update design status/tasks if anything changes during the build.

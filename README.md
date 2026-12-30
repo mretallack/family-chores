@@ -38,9 +38,9 @@ Children and chores are added after the integration is set up.
 1. Make sure each child has a non-admin HA user (**Settings → People → Users → Add user**). The integration never creates HA users.
 2. Open **Family Chores (Parents)** in the HA sidebar as a parent user.
 3. **Children → Add child**: pick the non-admin HA user (only unlinked non-admin users who are not parents are listed), type a name, pick a colour and icon, and save. Admin users and parents cannot be linked as children.
-4. **Children → Screens**: enter the child's screen entity ids (for Android, `binary_sensor.<device>_interactive`), comma separated, and save. The entity must be an on/off entity that already exists in HA (`binary_sensor`, `switch` or `input_boolean`). Any linked screen on counts, once per child even if two are on at once.
-5. **Chores → Add chore**: choose the child, name, points, repeat (one-off, every day, chosen weekdays, or template), and optionally icon, note, due date/time, early bonus (needs a due time), hide when late, and active. For a template chore the due and late fields are hidden and cleared on save.
-6. **Settings**: choose which HA users are parents (admin or non-admin, not linked children; at least one parent is kept), tick the `mobile_app` notify devices that should get alerts, set the rate (minutes per point, default **5**) and the **Approve +N** bonus (default **2**).
+4. **Children → Screens**: use the search box and tick the child's screen entities (for Android, `binary_sensor.<device>_interactive`), then save. The picker lists on/off entities from HA (`binary_sensor`, `switch` or `input_boolean`). Any linked screen on counts, once per child even if two are on at once.
+5. **Chores → Add chore** (at the bottom of the chores list): tick one or more children, then set the name, points, repeat (one-off, every day, chosen weekdays, or template), and optionally icon, note, due date/time, early bonus (needs a due time), hide when late, and active. Each ticked child gets their own independent copy of the chore. For a template chore the due and late fields are hidden and cleared on save.
+6. **Settings**: choose which HA users are parents (admin or non-admin, not linked children; at least one parent is kept), tick the `mobile_app` notify devices that should get alerts, set the rate (minutes per point, default **5**) and the **Approve +N** bonus (default **2**). Each setting has a short help line under it.
 
 ### Child devices
 
@@ -56,6 +56,8 @@ A child can only submit Done for their own chores and buy screen time with their
 - **Done**: the chore is snapshotted (name, points, early bonus, due time, day) and waits for a parent. A scheduled chore has one Done per day (waiting or approved); after approval it is done for that day (one-off chores disappear, daily/weekday chores return on their next day). A rejected chore returns to the child and may be tried again the same day with no limit.
 - **Template chores**: for ad hoc jobs like "Take the dog out". A template chore is always on the child page with an **I have done this** button; it has no schedule, no due date and no end date. The child can have one Done waiting at a time. After a parent approves or rejects it the child can press again the same day with no limit, and each approval pays points. The card stays: it says Waiting while pending, then shows **Done N today** after approval. Template chores are never late and never missed; their approvals and points count in reports.
 - **Page header**: both pages show a top bar with the title, **Back** (browser history, or `/` when there is none) and **Home** (`/`). Swipe-back still works.
+- **Chores page and editor**: the parent **Chores** tab shows the chore list first and **Add chore** at the bottom. Add and edit open a full-page view inside the panel. **Back**, **Cancel**, Save and the phone back gesture return to the list.
+- **Several children at once**: creating a chore with several children ticked makes one independent copy per child. Each copy has its own id, Done history and edits; changing or archiving one does not touch the others.
 - **Early bonus**: earned when Done is pressed before the chore's due time, not when it is approved. It needs a due time on the chore.
 - **Parent bonus**: **Approve** pays the chore points; **Approve +N** adds N bonus points (N is the setting); parents can also enter a custom bonus on the parent page or in the approval service/action. Ledger lines are separate: `chore`, `early_bonus`, `parent_bonus`, `screen_time`, `adjustment`.
 - **Points**: balance is the sum of ledger lines and never goes below zero. A minus adjustment takes only what exists. Chore edits only affect future Dones.
@@ -69,13 +71,13 @@ A child can only submit Done for their own chores and buy screen time with their
 | Section | What it does |
 |---|---|
 | Waiting | Every pending Done across children: Approve, Approve +N, Reject (optional reason), or a custom bonus amount. |
-| Children | Per child: points, minutes left, used today, over minutes, waiting count. Add child, rename, change colour/icon, edit screens, archive/reactivate. |
+| Children | Per child: points, minutes left, used today, over minutes, waiting count. Add child, rename, change colour/icon, pick screens with a searchable entity list, archive/reactivate. |
 | Today | Per child, today's chores: to do, waiting, approved, late or missed, plus pending Dones from earlier days labelled with their press day. Template chores show waiting or **N approved today**. |
-| Chores | Add, edit, turn off/on or archive chores with all fields and validation, including template (any time) chores. |
+| Chores | Chore list first, **Add chore** at the bottom; add and edit open a full-page view. Tick several children when adding to make an independent copy for each. Turn off/on or archive chores. All fields and validation, including template (any time) chores. |
 | History | Recent points, screen-time credits and screen usage per child, with reasons and notes. |
 | Adjust | Give or take points with a reason; give or remove minutes (clamped to what exists). |
 | Reports | Pick a child and range (this week, last week, this month, two dates): summary, day by day, by chore and full history in range. |
-| Settings | Parent users (admin or non-admin), mobile_app notify devices, minutes per point, approve bonus. |
+| Settings | Parent users (admin or non-admin), mobile_app notify devices, minutes per point, approve bonus. Each setting has a short help line; **Notify devices** explains when alerts are sent and to what. |
 
 ## Sensors
 

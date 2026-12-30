@@ -58,6 +58,25 @@ async def test_static_panel_js_served(manager, hass_client):
     assert 'data-action="home"' in text
     assert "Done ${esc(c.approved_today)} today" in text
     assert "approved today" in text
+    assert 'data-action="add-chore">Add chore</button>' in text
+    assert 'data-action="cancel-edit-chore"' in text
+    assert 'name="child_ids"' in text
+    assert "Each ticked child gets their own separate copy of this chore." in text
+    assert "child_ids = childIds" in text
+    assert "history.pushState" in text
+    assert 'window.addEventListener("popstate"' in text
+    assert "SCREEN_DOMAINS" in text
+    assert "data-screen-search" in text
+    assert "data-screen-picker" in text
+    assert "input[name=screen_entities]:checked" in text
+    assert (
+        "When a child presses Done, or a child runs out of screen time, Home Assistant sends a "
+        "notification to each ticked phone or tablet through the Home Assistant app."
+    ) in text
+    assert "Each alert goes once to each ticked device." in text
+    assert "Users who can approve chores and open this page." in text
+    assert "How many screen minutes one point buys." in text
+    assert "Extra points on the quick-approve button." in text
 
 
 async def test_unload_removes_panels_services_and_entities(hass, entry, manager, child):
